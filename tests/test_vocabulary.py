@@ -1437,6 +1437,7 @@ class TestAncestorsFromTingbok:
         session = MagicMock()
         response = MagicMock()
         response.status_code = 404
+        response.json.return_value = {"detail": "Concept 'no-such' not found"}
         response.raise_for_status.side_effect = RuntimeError("404")
         session.get.return_value = response
         vocab = {"food": vocabulary.Concept(id="food", prefLabel="Food")}
@@ -1445,6 +1446,31 @@ class TestAncestorsFromTingbok:
                 "no-such", "food", vocab, tingbok_url="https://tingbok.example", session=session, cache_dir=tmp_path
             )
         assert session.get.call_count == 1
+
+    def test_a_404_from_a_server_without_the_endpoint_is_not_cached(self, tmp_path):
+        """A tingbok older than 0.15.0 has no ancestors route at all.
+
+        It answers with the framework's bare ``Not Found`` rather than naming
+        the concept, and caching that would disable the lookup for the whole
+        TTL, long after the server was upgraded.
+        """
+        old = MagicMock()
+        response = MagicMock()
+        response.status_code = 404
+        response.json.return_value = {"detail": "Not Found"}
+        response.raise_for_status.side_effect = RuntimeError("404")
+        old.get.return_value = response
+        assert (
+            vocabulary.fetch_ancestors_from_tingbok(
+                "soybeans", "https://tingbok.example", session=old, cache_dir=tmp_path
+            )
+            is None
+        )
+        upgraded = self._session(["food"])
+        assert vocabulary.fetch_ancestors_from_tingbok(
+            "soybeans", "https://tingbok.example", session=upgraded, cache_dir=tmp_path
+        ) == ["food"]
+        upgraded.get.assert_called_once()
 
 
 class TestPathAncestorStubs:

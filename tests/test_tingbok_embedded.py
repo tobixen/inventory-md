@@ -120,6 +120,21 @@ class TestAncestorsFallback:
             "soybeans", "food", vocab, tingbok_url="https://tingbok.example", session=_dead_session()
         )
 
+    def test_an_in_process_answer_is_not_cached(self, fake_tingbok, tmp_path):
+        """Only an answer tingbok's server gave is cached; a local one may be thinner."""
+        assert vocabulary.fetch_ancestors_from_tingbok(
+            "soybeans", "https://tingbok.example", session=_dead_session(), cache_dir=tmp_path
+        ) == ["food/legumes", "food"]
+        alive = MagicMock()
+        alive.get.return_value = MagicMock(
+            json=MagicMock(return_value={"id": "soybeans", "ancestors": ["food"]}),
+            raise_for_status=MagicMock(return_value=None),
+        )
+        assert vocabulary.fetch_ancestors_from_tingbok(
+            "soybeans", "https://tingbok.example", session=alive, cache_dir=tmp_path
+        ) == ["food"]
+        alive.get.assert_called_once()
+
     def test_no_installed_package_means_no_answer(self, no_tingbok):
         assert (
             vocabulary.fetch_ancestors_from_tingbok("soybeans", "https://tingbok.example", session=_dead_session())

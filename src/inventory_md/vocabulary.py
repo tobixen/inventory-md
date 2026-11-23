@@ -644,6 +644,19 @@ def _ancestors_cache_path(cache_dir: Path | None, concept_id: str) -> Path | Non
     return cache_dir / f"ancestors_{readable}_{digest}.json"
 
 
+def _names_concept(response, concept_id: str) -> bool:
+    """Whether a 404 response's ``detail`` mentions *concept_id*.
+
+    tingbok's own "no such concept" answer does; the bare ``Not Found`` of a
+    route the server does not have does not.
+    """
+    try:
+        detail = response.json().get("detail")
+    except Exception:  # noqa: BLE001
+        return False
+    return isinstance(detail, str) and concept_id in detail
+
+
 def fetch_ancestors_from_tingbok(
     concept_id: str,
     url: str,
@@ -680,10 +693,11 @@ def fetch_ancestors_from_tingbok(
 
     # "tingbok has no such concept" is a stable answer worth remembering; an
     # unreachable tingbok is not.  Caching the second would be actively harmful
-    # here, because a server predating the ancestors endpoint answers it from
-    # the /api/vocabulary/{id:path} catch-all with a 404 — so a single run
-    # against a not-yet-upgraded tingbok would disable the feature for the whole
-    # TTL, long after the upgrade.
+    # here, because a server predating the ancestors endpoint (tingbok < 0.15.0)
+    # answers it with the framework's bare 404 — so a single run against a
+    # not-yet-upgraded tingbok would disable the feature for the whole TTL, long
+    # after the upgrade.  Only a 404 whose detail names the concept is tingbok
+    # saying it has no such concept.
     definitive = False
     try:
         import niquests  # noqa: PLC0415
@@ -691,7 +705,7 @@ def fetch_ancestors_from_tingbok(
         getter = session.get if session is not None else niquests.get
         endpoint = f"{url.rstrip('/')}/api/ancestors/{quote(concept_id, safe='/')}"
         response = getter(endpoint, timeout=5.0)
-        definitive = getattr(response, "status_code", None) == 404
+        definitive = getattr(response, "status_code", None) == 404 and _names_concept(response, concept_id)
         response.raise_for_status()
         data = response.json()
         ancestors = data.get("ancestors")
@@ -699,11 +713,12 @@ def fetch_ancestors_from_tingbok(
             raise ValueError("response has no 'ancestors' list")
     except Exception as exc:  # noqa: BLE001
         logger.debug("Could not fetch ancestors of %r from tingbok: %s", concept_id, exc)
+        # An in-process answer is never cached: it can be thinner than the
+        # server's, and caching it would hide the server's answer for the TTL.
         ancestors = tingbok_embedded.call("get_ancestors", concept_id)
-        if ancestors is None:
-            if cache_path is not None and definitive:
-                _cache_write(cache_path, ancestors=None)
-            return None
+        if ancestors is None and cache_path is not None and definitive:
+            _cache_write(cache_path, ancestors=None)
+        return ancestors
 
     if cache_path is not None:
         _cache_write(cache_path, ancestors=ancestors)
