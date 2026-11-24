@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from . import barcodes, vocabulary
+from .amounts import split_est
 from .parser import normalize_bb_date
 
 
@@ -43,9 +44,7 @@ def normalize_bb(bb: str | None) -> str | None:
     """
     if not bb:
         return None
-    if bb.endswith(":EST"):
-        bb = bb[:-4]
-    bb = normalize_bb_date(bb)
+    bb = normalize_bb_date(split_est(bb)[0])
     try:
         date.fromisoformat(bb)
     except ValueError:

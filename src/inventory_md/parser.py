@@ -15,7 +15,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-from .amounts import parse_amount
+from .amounts import parse_amount, split_est
 
 
 class AmbiguousContainerError(ValueError):
@@ -174,6 +174,11 @@ _KNOWN_METADATA_KEYS = frozenset(
 )
 
 
+# Keys whose value may carry a trailing ``:EST`` (estimated, not read off the
+# label or receipt); the parser strips it and sets ``<key>_inferred``.
+_ESTIMABLE_KEYS = frozenset({"bb", "qty", "mass", "volume", "price"})
+
+
 def extract_metadata(text: str) -> dict[str, Any]:
     """
     Extract all key:value pairs from text.
@@ -219,6 +224,10 @@ def extract_metadata(text: str) -> dict[str, Any]:
                 continue
             seen_single.add(key)
         value = match.group(2).strip()
+        if key in _ESTIMABLE_KEYS:
+            value, estimated = split_est(value)
+            if estimated:
+                metadata[f"{key}_inferred"] = True
 
         # Special handling for tags: split by comma
         if key == "tag":
@@ -270,7 +279,9 @@ def extract_metadata(text: str) -> dict[str, Any]:
 
     # Detect EST flag: estimated best-before date (as opposed to printed label)
     if "bb" in metadata:
-        est_match = re.search(r"\bEST\b", remaining, re.IGNORECASE)
+        # Only a standalone word: a ``:EST`` left inside an unrecognised token
+        # (``weight:3:EST``) belongs to that token, not to the best-before.
+        est_match = re.search(r"(?<!\S)EST(?!\S)", remaining, re.IGNORECASE)
         if est_match:
             metadata["bb_inferred"] = True
             remaining = (remaining[: est_match.start()] + remaining[est_match.end() :]).strip()

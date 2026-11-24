@@ -436,6 +436,33 @@ class TestParseCommandEanLookup:
         out = capsys.readouterr().out
         assert "Pushed 1 observation(s), 1 failed, 0 already up-to-date" in out
 
+    def test_estimated_price_not_pushed(self, tmp_path, monkeypatch) -> None:
+        """An estimated price or amount is a guess and must not reach tingbok as an observation."""
+        from unittest.mock import patch
+
+        from inventory_md import cli, vocabulary
+
+        inventory_md = self._write_inventory(
+            tmp_path,
+            "## ID:Box1 Test\n\n* EAN:7310865004703 price:EUR:2.49/pcs:EST mass:abc:EST Kalles Kaviar\n"
+            "* EAN:7021110120016 price:EUR:1.50/pcs Something else\n",
+        )
+        monkeypatch.chdir(tmp_path)
+
+        with self._tingbok_patches(vocabulary):
+            with (
+                patch.object(vocabulary, "lookup_ean_via_tingbok", return_value=None),
+                patch.object(vocabulary, "ean_observation_needed", return_value=True),
+                patch.object(vocabulary, "report_ean_to_tingbok", return_value=True) as mock_report,
+            ):
+                cli.parse_command(inventory_md, tingbok_url="https://tingbok.example.com")
+
+        prices = {c.args[0]: c.kwargs["prices"] for c in mock_report.call_args_list}
+        quantities = {c.args[0]: c.kwargs["quantity"] for c in mock_report.call_args_list}
+        assert prices["7310865004703"] == []
+        assert quantities["7310865004703"] is None
+        assert prices["7021110120016"] == [{"currency": "EUR", "price": 1.5, "unit": "pcs", "shop": None}]
+
 
 class TestShoppingListCommand:
     """Tests for the shopping-list subcommand."""

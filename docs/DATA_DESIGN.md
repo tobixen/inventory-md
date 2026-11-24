@@ -38,7 +38,7 @@ This is an open-ended system, so any data can be added to the inventory lines.  
 
 Food typically have a "best before"-date.  I think this is regulated in the EU - even things that lasts "forever" comes stamped with a "best before"-date nowadays.  The concept is not limited to food - gold and diamonds are probably almost the only things that truly last "forever".
 
-The "best before" can be printed, or it may be estimated, like one may assume that fresh vegetables from the shop lasts for five days.  Currently estimated dates should have the ":EST" suffix.  (This may be reconsidered - after all, the printed dates are also just estimates, the real expiry date is only known after the food/product is spoiled).
+The "best before" can be printed, or it may be estimated, like one may assume that fresh vegetables from the shop lasts for five days.  Currently estimated dates should have the ":EST" suffix (the same suffix marks an estimated `mass:`, `volume:`, `qty:` or `price:`).  (This may be reconsidered - after all, the printed dates are also just estimates, the real expiry date is only known after the food/product is spoiled).
 
 In reality the real expiry date is very much dependent on storage conditions - and the whole concept is kind of weird, quite many of the items does not expire binary, it just loses consistency or flavor over time.
 

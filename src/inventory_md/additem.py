@@ -26,7 +26,7 @@ from typing import Any
 from . import parser as _parser
 from . import queries as _queries
 from . import vocabulary as _vocabulary
-from .amounts import parse_amount
+from .amounts import parse_amount, split_est
 
 # YYYY, YYYY-MM, YYYY-MM-DD or YYYY-MM-DDTHH:MM
 _BB_RE = re.compile(r"^\d{4}(-\d{2}(-\d{2}(T\d{2}:\d{2})?)?)?$")
@@ -86,9 +86,8 @@ def resolve_bb_est(bb: str | date | None, bb_est: bool | None = None) -> tuple[s
 
     bb = _coerce_bb(bb)
     suffix_est = False
-    if isinstance(bb, str) and bb.endswith(":EST"):
-        bb = bb[: -len(":EST")]
-        suffix_est = True
+    if isinstance(bb, str):
+        bb, suffix_est = split_est(bb)
 
     if suffix_est and bb_est is False:
         raise ValueError(
@@ -379,7 +378,7 @@ def add_item(
         for field, value, unit in (("mass", mass, "g"), ("volume", volume, "l")):
             if not value:
                 continue
-            amount, got = parse_amount(value)
+            amount, got = parse_amount(split_est(value)[0])
             if amount is not None and got == unit:
                 readable = True
             else:

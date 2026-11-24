@@ -456,6 +456,28 @@ def test_add_item_accepts_est_suffix_in_bb(inventory_dir: Path):
     assert "bb:2026-07:EST" in md_path.read_text(encoding="utf-8")
 
 
+def test_add_item_accepts_est_suffix_on_amounts_and_price(inventory_dir: Path):
+    """``:EST`` on mass/volume/qty/price is kept on the line and does not trip the amount QA."""
+    md_path = inventory_dir / "inventory.md"
+    result = additem.add_item(
+        md_path,
+        container_id="food1",
+        category="milk",
+        item_id="milk-est-amounts",
+        bb="2026-07",
+        qty="2:EST",
+        mass="1000g:EST",
+        volume="1l:EST",
+        price="EUR:1.29/pcs:EST",
+        name="Milk",
+    )
+    assert not result.errors
+    assert not [w for w in result.warnings if "cannot read" in w]
+    text = md_path.read_text(encoding="utf-8")
+    for field in ("qty:2:EST", "mass:1000g:EST", "volume:1l:EST", "price:EUR:1.29/pcs:EST"):
+        assert field in text
+
+
 def test_add_item_est_suffix_conflicting_with_bb_est_false_errors(inventory_dir: Path):
     md_path = inventory_dir / "inventory.md"
     result = additem.add_item(

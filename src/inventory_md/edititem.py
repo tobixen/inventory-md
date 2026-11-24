@@ -30,6 +30,7 @@ from pathlib import Path
 from . import additem as _additem
 from . import moveitem as _moveitem
 from . import parser as _parser
+from .amounts import split_est
 
 # Canonical field order, mirroring additem.format_item_line().
 _FIELD_ORDER = ("category", "id", "tag", "ean", "isbn", "bb", "qty", "mass", "volume", "price", "value")
@@ -327,7 +328,7 @@ def edit_item(
         if current is None:
             result.errors.append(f"item ID:{item_id} has no best-before to mark as estimated; pass a date with --bb")
             return result
-        bb_value = current[: -len(":EST")] if current.endswith(":EST") else current
+        bb_value = split_est(current)[0]
         changes["bb"] = f"{bb_value}:EST" if bb_est else bb_value
 
     if not changes and tags is None and name is None:

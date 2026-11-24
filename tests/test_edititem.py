@@ -265,6 +265,19 @@ def test_edit_item_bb_est_suffix(md_path: Path):
     assert "bb:2027-02:EST" in md_path.read_text(encoding="utf-8")
 
 
+def test_edit_item_estimated_mass_and_price_round_trip(md_path: Path):
+    from inventory_md import parser
+
+    result = edititem.edit_item(md_path, item_id="rice-1", mass="300g:EST", price="EUR:2.49/pcs:EST")
+    assert not result.errors
+    line = next(ln for ln in md_path.read_text(encoding="utf-8").splitlines() if "ID:rice-1" in ln)
+    meta = parser.extract_metadata(line.lstrip("* "))["metadata"]
+    assert meta["mass_g"] == 300.0
+    assert meta["mass_inferred"] is True
+    assert meta["price"] == "EUR:2.49/pcs"
+    assert meta["price_inferred"] is True
+
+
 def test_edit_item_bb_est_flag(md_path: Path):
     result = edititem.edit_item(md_path, item_id="rice-1", bb="2027-02", bb_est=True)
     assert not result.errors

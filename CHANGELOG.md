@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **`:EST` on `mass:`, `volume:`, `qty:` and `price:`** — the suffix that marks an estimated best-before now marks any of these as estimated too (`mass:300g:EST` for an unweighed cabbage, `price:EUR:2.49/pcs:EST` for a remembered price). Until now the only way to record an estimated amount was to write it as a hard fact. The parser strips the suffix, so the value is read as usual — an estimate still counts in the shopping list — and sets `mass_inferred`, `volume_inferred`, `qty_inferred` or `price_inferred` in `inventory.json`. `inventory-md add`/`edit` take the suffix inline (`--mass 300g:EST`), and `add` no longer warns that such an amount cannot be read. An estimated price or amount is not pushed to tingbok as an observation.
+
+### Fixed
+- **`bb:DATE:EST` is parsed as an estimate** — the spelling `inventory-md add` writes and the docs recommend left `bb` in `inventory.json` as the raw `2026-09:EST`, not extended to a full date and without `bb_inferred`; only a separate ` EST` token after the date was recognised. Both spellings now give a full date and `bb_inferred: true`, so the expiring-items report marks such items `~EST`. The bare word only counts when it stands on its own: a `:EST` inside some other token no longer marks the best-before as estimated.
+
 ## [v0.16.0] - 2026-11-23
 
 ### Added

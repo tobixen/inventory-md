@@ -410,8 +410,13 @@ def parse_command(
                             meta = item.get("metadata", {})
                             cats: list[str] = meta.get("categories") or []
                             name: str | None = item.get("name") or None
-                            quantity: str | None = meta.get("mass") or meta.get("volume") or None
-                            price_dict = _parse_inventory_price(meta.get("price"))
+                            quantity: str | None = None
+                            if not (meta.get("mass_inferred") or meta.get("volume_inferred")):
+                                quantity = meta.get("mass") or meta.get("volume") or None
+                            # An estimated price or amount is a guess, not an observation
+                            price_dict = (
+                                None if meta.get("price_inferred") else _parse_inventory_price(meta.get("price"))
+                            )
                             prices = [price_dict] if price_dict else []
                             product = item.get("_product")  # stashed during the GET loop above
                             if not vocabulary.ean_observation_needed(product, cats, name, quantity, prices):
@@ -1062,10 +1067,10 @@ Examples:
     add_parser.add_argument("--isbn", help="ISBN (for books)")
     add_parser.add_argument("--bb", help="Best-before date: YYYY, YYYY-MM or YYYY-MM-DD")
     add_parser.add_argument("--est", action="store_true", help="Mark the best-before date as estimated (:EST)")
-    add_parser.add_argument("--qty", help="Quantity of identical items")
-    add_parser.add_argument("--mass", help="Net mass per unit, e.g. 500g or 1.2kg")
-    add_parser.add_argument("--volume", help="Volume per unit, e.g. 1l or 400ml")
-    add_parser.add_argument("--price", help="Price at purchase, e.g. EUR:2.49/pcs")
+    add_parser.add_argument("--qty", help="Quantity of identical items (append :EST if estimated)")
+    add_parser.add_argument("--mass", help="Net mass per unit, e.g. 500g or 1.2kg (append :EST if estimated)")
+    add_parser.add_argument("--volume", help="Volume per unit, e.g. 1l or 400ml (append :EST if estimated)")
+    add_parser.add_argument("--price", help="Price at purchase, e.g. EUR:2.49/pcs (append :EST if estimated)")
     add_parser.add_argument("--value", help="Subjective value estimate, e.g. NOK:200")
     add_parser.add_argument("--tag", action="append", dest="tags", help="Tag (repeatable), e.g. condition:new")
     add_parser.add_argument("--no-bb-check", action="store_true", help="Skip the food-without-best-before check")
@@ -1109,10 +1114,12 @@ Examples:
     est_group.add_argument(
         "--no-est", action="store_true", help="Drop the :EST marker — the date is printed on the product"
     )
-    edit_parser.add_argument("--qty", help="Quantity of identical items (empty string removes it)")
-    edit_parser.add_argument("--mass", help="Net mass, e.g. 500g or 1.2kg (empty string removes it)")
-    edit_parser.add_argument("--volume", help="Volume, e.g. 1l or 400ml (empty string removes it)")
-    edit_parser.add_argument("--price", help="Price at purchase, e.g. EUR:2.49/pcs (empty string removes it)")
+    edit_parser.add_argument("--qty", help="Quantity of identical items (:EST if estimated; empty string removes it)")
+    edit_parser.add_argument("--mass", help="Net mass, e.g. 500g or 1.2kg (:EST if estimated; empty string removes it)")
+    edit_parser.add_argument("--volume", help="Volume, e.g. 1l or 400ml (:EST if estimated; empty string removes it)")
+    edit_parser.add_argument(
+        "--price", help="Price at purchase, e.g. EUR:2.49/pcs (:EST if estimated; empty string removes it)"
+    )
     edit_parser.add_argument("--value", help="Subjective value estimate, e.g. NOK:200 (empty string removes it)")
     edit_parser.add_argument(
         "--tag", action="append", dest="tags", help="Tag (repeatable); replaces the item's existing tags"

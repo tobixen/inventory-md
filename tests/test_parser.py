@@ -467,6 +467,57 @@ class TestExtractMetadataTypedFields:
         result = parser.extract_metadata("bb:2026-03 Pasta")
         assert "bb_inferred" not in result["metadata"]
 
+    def test_bb_est_suffix_sets_bb_inferred(self):
+        """The documented ``bb:DATE:EST`` spelling, as ``inventory-md add`` writes it."""
+        result = parser.extract_metadata("bb:2026-03:EST Pasta")
+        assert result["metadata"]["bb"] == "2026-03-31"
+        assert result["metadata"]["bb_inferred"] is True
+        assert result["name"] == "Pasta"
+
+    def test_mass_est_suffix(self):
+        result = parser.extract_metadata("mass:1200g/6:EST Potatoes")
+        assert result["metadata"]["mass_g"] == 200.0
+        assert result["metadata"]["mass_inferred"] is True
+        assert "mass" not in result["metadata"]
+
+    def test_volume_est_suffix(self):
+        result = parser.extract_metadata("volume:2l:EST Juice")
+        assert result["metadata"]["volume_l"] == 2.0
+        assert result["metadata"]["volume_inferred"] is True
+
+    def test_qty_est_suffix(self):
+        result = parser.extract_metadata("qty:3:EST Eggs")
+        assert result["metadata"]["qty"] == 3.0
+        assert result["metadata"]["qty_inferred"] is True
+
+    def test_price_est_suffix(self):
+        result = parser.extract_metadata("price:EUR:2.49/pcs:EST Bread")
+        assert result["metadata"]["price"] == "EUR:2.49/pcs"
+        assert result["metadata"]["price_inferred"] is True
+
+    def test_no_est_suffix_no_inferred_flags(self):
+        meta = parser.extract_metadata("qty:3 mass:500g volume:1l price:EUR:2/pcs Thing")["metadata"]
+        assert not [k for k in meta if k.endswith("_inferred")]
+
+    def test_est_suffix_lowercase(self):
+        meta = parser.extract_metadata("bb:2026-03:est mass:300g:est Cabbage")["metadata"]
+        assert meta["bb"] == "2026-03-31"
+        assert meta["bb_inferred"] is True
+        assert meta["mass_g"] == 300.0
+        assert meta["mass_inferred"] is True
+
+    def test_bare_est_inside_unknown_token_does_not_flag_bb(self):
+        """A ``:EST`` left in an unrecognised token is not the standalone EST word."""
+        result = parser.extract_metadata("weight:3:EST bb:2026-01 X")
+        assert "bb_inferred" not in result["metadata"]
+        assert "weight:3:EST" in result["name"]
+
+    def test_est_on_one_field_does_not_flag_others(self):
+        meta = parser.extract_metadata("qty:2 mass:500g:EST bb:2026-03 Cheese")["metadata"]
+        assert meta["mass_inferred"] is True
+        assert "qty_inferred" not in meta
+        assert "bb_inferred" not in meta
+
     def test_name_cleaned_of_typed_fields(self):
         result = parser.extract_metadata("category:pasta qty:2 mass:500g bb:2026-03 EST Spaghetti")
         assert result["name"] == "Spaghetti"

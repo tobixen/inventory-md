@@ -260,6 +260,14 @@ Common cross-cutting tags: `tag:TODO` (needs review), `tag:condition:new`, `tag:
 
 Do not round weights down to zero (e.g. 43 g of garlic → `mass:43g`, not omitted).
 
+**Estimated amounts** take the same `:EST` suffix as an estimated best-before
+(see below): `mass:300g:EST` for a cabbage nobody weighed, `qty:20:EST` for a bag
+of tea lights not counted one by one.  The suffix goes last, after any divisor
+(`mass:1200g/6:EST`).  An estimate still counts in the shopping list — it is the
+best number there is — but `inventory.json` marks it with `mass_inferred`,
+`volume_inferred` or `qty_inferred`.  With `inventory-md add`/`edit`, pass the
+suffix inline: `--mass 300g:EST`.
+
 ## Best-before Dates
 
 Food and perishable items should include a `bb:` field.
@@ -316,6 +324,11 @@ the same arguments and call these subcommands.
 - `value:CURRENCY:AMOUNT` — a subjective value estimate
 
 When buying a bundle, record the **net per-unit price** (total paid ÷ quantity), not the list price.
+
+A price that was not read off a receipt or price tag — remembered, or looked up
+afterwards — gets the `:EST` suffix: `price:EUR:2.49/pcs:EST`.  It is marked
+`price_inferred` in `inventory.json` and is never reported upstream as a price
+observation.
 
 The value of an item is of course non-trivial.  The real value may even be negative if it's difficult to discard the item.  The subjective value may be higher than the market value, nobody may want to buy your old sleeping bag, but if you use it often it may be almost as valuable as a new sleeping bag, as the alternative to using the old one may be to buy a new one.
 

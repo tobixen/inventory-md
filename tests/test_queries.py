@@ -108,6 +108,7 @@ class TestNormalizeBB:
             ("2024", "2024-12-31"),
             ("2024-01-15:EST", "2024-01-15"),
             ("2024:EST", "2024-12-31"),
+            ("2024-01:est", "2024-01-31"),
         ],
     )
     def test_normalize(self, raw: str, expected: str):
@@ -137,6 +138,17 @@ class TestFindExpiringItems:
         assert items["soy-soon"]["inferred"] is True
         assert items["soy-old"]["inferred"] is False
         assert items["soy-old"]["location"] == "pantry, kitchen"
+
+    def test_est_suffix_in_markdown_reported_as_inferred(self, tmp_path: Path):
+        """``bb:DATE:EST`` in inventory.md reaches the expiry report as an estimate."""
+        from inventory_md import parser
+
+        md = tmp_path / "inventory.md"
+        md.write_text(f"## ID:box Box\n\n* category:milk ID:milk-1 bb:{_iso(5)}:EST Milk\n", encoding="utf-8")
+        data = parser.parse_inventory(md, config={})
+        (tmp_path / "inventory.json").write_text(json.dumps(data))
+        items = queries.find_expiring_items(tmp_path / "inventory.json")
+        assert [(i["id"], i["bb"], i["inferred"]) for i in items] == [("milk-1", _iso(5), True)]
 
     def test_food_only_uses_vocabulary_hierarchy(self, inventory_dir: Path):
         """soy-beans must be recognised as food via the food/legumes/soy-beans path."""

@@ -1,4 +1,7 @@
-"""Parsing of ``mass:``/``volume:`` amounts, shared by the parser and the shopping list."""
+"""Parsing of ``mass:``/``volume:`` amounts and the ``:EST`` marker.
+
+Shared by the parser, add/edit and the shopping list.
+"""
 
 from __future__ import annotations
 
@@ -13,6 +16,23 @@ _UNITS: dict[str, tuple[float, str]] = {
     "cl": (0.01, "l"),
     "ml": (0.001, "l"),
 }
+
+
+EST_SUFFIX = ":EST"
+
+
+def split_est(value: str) -> tuple[str, bool]:
+    """Split a trailing ``:EST`` marker off a field value.
+
+    ``:EST`` marks a value as estimated rather than read off the product or
+    receipt; it may follow ``bb``, ``qty``, ``mass``, ``volume`` and ``price``
+    (``mass:1200g/6:EST``, ``price:EUR:2.49/pcs:EST``).  The marker is
+    matched case-insensitively, like the bare ``EST`` word after a date.
+    Returns ``(value_without_marker, is_estimated)``.
+    """
+    if value[-len(EST_SUFFIX) :].upper() == EST_SUFFIX:
+        return value[: -len(EST_SUFFIX)], True
+    return value, False
 
 
 def parse_amount(value: str | None) -> tuple[float | None, str | None]:
