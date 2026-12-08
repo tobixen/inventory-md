@@ -173,6 +173,19 @@ positional `inventory.json` and `--file` forms remain as alternatives. A
 global default in `~/.config` was rejected: one user may keep several
 inventories.
 
+### `parse` and `shopping-list`'s wanted file don't follow that rule yet
+
+Two places still find their files the old way:
+
+- `parse` with no file argument uses the configured `inventory_file`,
+  not `-d DIR`, then the current directory if it holds an inventory, then
+  `inventory_file`.
+- `shopping-list` prefers a configured `wanted_file` over
+  `wanted-items.md` in the inventory directory, even when `-d` or the
+  current directory picked that inventory.
+
+Both should follow the same rule as the other commands.
+
 ### Odds and ends in `api_server.py`
 
 Module-level mutable state — `inventory_data`, `inventory_path`, `aliases`
