@@ -24,6 +24,11 @@ inventory-md add A2 --category hammer --id bosch-hammer "Bosch hammer"
   for fresh produce that will be dated later via `inventory-md lookup`).
 - An unresolved category is a warning; `--strict` turns it into an error.
 
+These commands work on the inventory given with `-d DIR`; without it, on the
+one in the current directory, or, if there is none there, on the
+`inventory_file` in the configuration (see "Where the inventory is" in the
+README).
+
 The rest of this document describes the underlying line format, for reference and
 for hand-editing.
 

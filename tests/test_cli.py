@@ -8,7 +8,10 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from inventory_md import cli
+from inventory_md import config as config_module
 from inventory_md._version import __version__
 
 
@@ -1218,3 +1221,195 @@ class TestEanCommand:
             cli.main(["ean", "5941132002141", "-d", str(tmp_path)])
         err = capsys.readouterr().err
         assert "checksum" in err.lower()
+
+
+class TestInventoryLocation:
+    """Every command finds the inventory the same way: -d DIR, else the current
+    directory if it holds an inventory, else the configured inventory_file, else
+    the current directory."""
+
+    _JSON = {
+        "containers": [
+            {
+                "id": "pantry",
+                "parent": "",
+                "items": [
+                    {"id": "old-rice", "name": "Rice", "metadata": {"bb": "2020-01-01", "ean": "4006381333931"}},
+                ],
+            }
+        ]
+    }
+    _MD = "# ID:box1 First box\n\n* category:lubricant ID:wd40 WD-40 spray\n\n# ID:box2 Second box\n\nNo items yet.\n"
+
+    @pytest.fixture
+    def inv(self, tmp_path, monkeypatch) -> Path:
+        """An inventory directory, with the current directory somewhere else and nothing configured.
+
+        HOME points at an empty directory and the system config directory at a
+        missing one, so the developer's own configuration never leaks in.
+        """
+        inv = tmp_path / "inv"
+        inv.mkdir()
+        (inv / "inventory.json").write_text(json.dumps(self._JSON), encoding="utf-8")
+        (inv / "inventory.md").write_text(self._MD, encoding="utf-8")
+        example_vocab = Path(__file__).parent.parent / "example" / "vocabulary.json"
+        (inv / "vocabulary.json").write_text(example_vocab.read_text(encoding="utf-8"), encoding="utf-8")
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        monkeypatch.chdir(elsewhere)
+        home = tmp_path / "home"
+        home.mkdir()
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+        monkeypatch.setattr(config_module, "SYSTEM_CONFIG_DIR", tmp_path / "etc" / "inventory-md", raising=False)
+        for key in [k for k in os.environ if k.startswith("INVENTORY_MD_")]:
+            monkeypatch.delenv(key)
+        return inv
+
+    @staticmethod
+    def _configure(monkeypatch, md: Path | str) -> None:
+        monkeypatch.setenv("INVENTORY_MD_INVENTORY_FILE", str(md))
+
+    @pytest.fixture
+    def decoy(self, tmp_path) -> Path:
+        """A second inventory, with nothing for the read commands to find in it."""
+        decoy = tmp_path / "decoy"
+        decoy.mkdir()
+        (decoy / "inventory.md").write_text(self._MD, encoding="utf-8")
+        (decoy / "inventory.json").write_text(json.dumps({"containers": []}), encoding="utf-8")
+        return decoy
+
+    READ_COMMANDS = [
+        (["lookup", "--match", "rice"], "old-rice"),
+        (["container", "pantry"], "old-rice"),
+        (["expiring"], "old-rice"),
+        (["ean", "4006381333931", "--no-tingbok"], "old-rice"),
+        (["vocabulary", "list"], "food"),
+    ]
+
+    @pytest.mark.parametrize(("argv", "expected"), READ_COMMANDS)
+    @pytest.mark.parametrize("flag", ["-d", "--directory"])
+    def test_read_commands_take_directory(self, inv, capsys, argv, expected, flag) -> None:
+        assert cli.main([*argv, flag, str(inv)]) == 0
+        assert expected in capsys.readouterr().out
+
+    @pytest.mark.parametrize(("argv", "expected"), READ_COMMANDS)
+    def test_read_commands_honour_inventory_file(self, inv, monkeypatch, capsys, argv, expected) -> None:
+        self._configure(monkeypatch, inv / "inventory.md")
+        assert cli.main(argv) == 0
+        assert expected in capsys.readouterr().out
+
+    @pytest.mark.parametrize(("argv", "expected"), READ_COMMANDS)
+    def test_read_commands_use_cwd(self, inv, monkeypatch, capsys, argv, expected) -> None:
+        monkeypatch.chdir(inv)
+        assert cli.main(argv) == 0
+        assert expected in capsys.readouterr().out
+
+    @pytest.mark.parametrize(("argv", "expected"), READ_COMMANDS)
+    def test_cwd_beats_inventory_file(self, inv, decoy, monkeypatch, capsys, argv, expected) -> None:
+        self._configure(monkeypatch, decoy / "inventory.md")
+        monkeypatch.chdir(inv)
+        assert cli.main(argv) == 0
+        assert expected in capsys.readouterr().out
+
+    @pytest.mark.parametrize(("argv", "expected"), READ_COMMANDS)
+    def test_directory_beats_inventory_file(self, inv, decoy, monkeypatch, capsys, argv, expected) -> None:
+        self._configure(monkeypatch, decoy / "inventory.md")
+        assert cli.main([*argv, "-d", str(inv)]) == 0
+        assert expected in capsys.readouterr().out
+
+    @pytest.mark.parametrize(("argv", "expected"), READ_COMMANDS)
+    def test_directory_beats_cwd(self, inv, decoy, monkeypatch, capsys, argv, expected) -> None:
+        monkeypatch.chdir(decoy)
+        assert cli.main([*argv, "-d", str(inv)]) == 0
+        assert expected in capsys.readouterr().out
+
+    def test_inventory_file_with_tilde(self, inv, tmp_path, monkeypatch, capsys) -> None:
+        monkeypatch.setenv("HOME", str(tmp_path))
+        self._configure(monkeypatch, "~/inv/inventory.md")
+        assert cli.main(["lookup", "--match", "rice"]) == 0
+        assert "old-rice" in capsys.readouterr().out
+
+    def test_vocabulary_search_honours_inventory_file(self, inv, monkeypatch) -> None:
+        self._configure(monkeypatch, inv / "inventory.md")
+        assert cli.main(["vocabulary", "search", "food"]) == 0
+
+    POSITIONAL_FORMS = [
+        lambda f: ["lookup", f, "--match", "rice"],
+        lambda f: ["container", "pantry", f],
+        lambda f: ["expiring", f],
+    ]
+
+    @pytest.mark.parametrize("form", POSITIONAL_FORMS, ids=["lookup", "container", "expiring"])
+    def test_positional_file_still_works(self, inv, capsys, form) -> None:
+        assert cli.main(form(str(inv / "inventory.json"))) == 0
+        assert "old-rice" in capsys.readouterr().out
+
+    @pytest.mark.parametrize("form", POSITIONAL_FORMS, ids=["lookup", "container", "expiring"])
+    def test_positional_file_and_directory_conflict(self, inv, form) -> None:
+        with pytest.raises(SystemExit):
+            cli.main([*form(str(inv / "inventory.json")), "-d", str(inv)])
+
+    def test_directory_loads_its_config(self, inv, monkeypatch) -> None:
+        """-d DIR reads DIR/inventory-md.yaml, as the current directory's would be."""
+        (inv / "inventory-md.yaml").write_text("tingbok:\n  url: https://tingbok.example.com\n", encoding="utf-8")
+        with patch.object(cli.vocabulary, "lookup_ean_via_tingbok", return_value=None) as lookup:
+            cli.main(["ean", "7310865004703", "-d", str(inv)])
+        assert lookup.call_args.args[1] == "https://tingbok.example.com"
+
+    def test_directory_config_replaces_cwd_config(self, inv, decoy, monkeypatch) -> None:
+        (decoy / "inventory-md.yaml").write_text("tingbok:\n  url: https://decoy.example.com\n", encoding="utf-8")
+        monkeypatch.chdir(decoy)
+        with patch.object(cli.vocabulary, "lookup_ean_via_tingbok", return_value=None) as lookup:
+            cli.main(["ean", "7310865004703", "-d", str(inv)])
+        assert lookup.call_args.args[1] == "https://tingbok.plann.no"
+
+    def test_shopping_list_takes_directory(self, inv, capsys) -> None:
+        (inv / "wanted-items.md").write_text("## Rice\n\n* category:rice - Rice target:qty:2\n", encoding="utf-8")
+        assert cli.main(["shopping-list", "-d", str(inv), "--stdout"]) == 0
+        assert "Shopping List" in capsys.readouterr().out
+
+    WRITE_COMMANDS = [
+        ["move", "wd40", "box2"],
+        ["remove", "wd40"],
+        ["edit", "wd40", "--name", "Penetrating oil"],
+        ["add", "box2", "Duct tape", "--category", "tape", "--no-bb-check"],
+    ]
+    WRITE_IDS = ["move", "remove", "edit", "add"]
+
+    @pytest.mark.parametrize("argv", WRITE_COMMANDS, ids=WRITE_IDS)
+    @pytest.mark.parametrize("flag", ["-d", "--directory"])
+    def test_write_commands_take_directory(self, inv, argv, flag) -> None:
+        assert cli.main([*argv, flag, str(inv)]) == 0
+        assert (inv / "inventory.md").read_text(encoding="utf-8") != self._MD
+
+    @pytest.mark.parametrize("argv", WRITE_COMMANDS, ids=WRITE_IDS)
+    def test_write_commands_take_file(self, inv, argv) -> None:
+        assert cli.main([*argv, "--file", str(inv / "inventory.md")]) == 0
+        assert (inv / "inventory.md").read_text(encoding="utf-8") != self._MD
+
+    @pytest.mark.parametrize("argv", WRITE_COMMANDS, ids=WRITE_IDS)
+    def test_write_directory_beats_inventory_file(self, inv, decoy, monkeypatch, argv) -> None:
+        self._configure(monkeypatch, decoy / "inventory.md")
+        assert cli.main([*argv, "-d", str(inv)]) == 0
+        assert (inv / "inventory.md").read_text(encoding="utf-8") != self._MD
+        assert (decoy / "inventory.md").read_text(encoding="utf-8") == self._MD
+
+    @pytest.mark.parametrize("argv", WRITE_COMMANDS, ids=WRITE_IDS)
+    def test_write_cwd_beats_inventory_file(self, inv, decoy, monkeypatch, argv) -> None:
+        self._configure(monkeypatch, decoy / "inventory.md")
+        monkeypatch.chdir(inv)
+        assert cli.main(argv) == 0
+        assert (inv / "inventory.md").read_text(encoding="utf-8") != self._MD
+        assert (decoy / "inventory.md").read_text(encoding="utf-8") == self._MD
+
+    @pytest.mark.parametrize("argv", WRITE_COMMANDS, ids=WRITE_IDS)
+    def test_write_commands_honour_inventory_file(self, inv, monkeypatch, argv) -> None:
+        self._configure(monkeypatch, inv / "inventory.md")
+        assert cli.main(argv) == 0
+        assert (inv / "inventory.md").read_text(encoding="utf-8") != self._MD
+
+    @pytest.mark.parametrize("argv", WRITE_COMMANDS, ids=WRITE_IDS)
+    def test_file_and_directory_conflict(self, inv, argv) -> None:
+        with pytest.raises(SystemExit):
+            cli.main([*argv, "--file", str(inv / "inventory.md"), "-d", str(inv)])

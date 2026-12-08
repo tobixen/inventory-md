@@ -548,3 +548,47 @@ class TestConfigClass:
         config_file.write_text(_json.dumps({"tingbok": {"url": "false"}}))
         cfg = config.Config()
         assert cfg.tingbok_url is None
+
+
+class TestProjectDirectory:
+    """A project directory other than the cwd (``-d DIR``) supplies the project-local config."""
+
+    def test_project_dir_config_replaces_cwd_config(self, tmp_path, monkeypatch):
+        cwd = tmp_path / "cwd"
+        project = tmp_path / "project"
+        cwd.mkdir()
+        project.mkdir()
+        (cwd / "inventory-md.yaml").write_text("lang: de\n")
+        (project / "inventory-md.yaml").write_text("lang: nb\n")
+        monkeypatch.chdir(cwd)
+        monkeypatch.setenv("HOME", str(tmp_path / "home"))
+        monkeypatch.setattr(config, "SYSTEM_CONFIG_DIR", tmp_path / "etc", raising=False)
+
+        assert config.find_config_files(project) == [project / "inventory-md.yaml"]
+        cfg = config.Config(project_dir=project)
+        assert cfg.lang == "nb"
+        assert cfg.paths == [project / "inventory-md.yaml"]
+
+
+class TestInventoryFilePath:
+    """inventory_file and wanted_file: ~ is expanded, relative paths follow the config file."""
+
+    def test_tilde_is_expanded(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.setenv("INVENTORY_MD_INVENTORY_FILE", "~/inv/inventory.md")
+        monkeypatch.setenv("INVENTORY_MD_WANTED_FILE", "~/inv/wanted-items.md")
+        cfg = config.Config(tmp_path / "missing.yaml")
+        assert cfg.inventory_file == tmp_path / "inv" / "inventory.md"
+        assert cfg.wanted_file == tmp_path / "inv" / "wanted-items.md"
+
+    def test_relative_path_follows_config_file(self, tmp_path, monkeypatch):
+        conf_dir = tmp_path / "conf"
+        conf_dir.mkdir()
+        conf = conf_dir / "config.json"
+        conf.write_text('{"inventory_file": "inv/inventory.md", "wanted_file": "inv/wanted-items.md"}')
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("INVENTORY_MD_INVENTORY_FILE", raising=False)
+        monkeypatch.delenv("INVENTORY_MD_WANTED_FILE", raising=False)
+        cfg = config.Config(conf)
+        assert cfg.inventory_file == conf_dir / "inv" / "inventory.md"
+        assert cfg.wanted_file == conf_dir / "inv" / "wanted-items.md"

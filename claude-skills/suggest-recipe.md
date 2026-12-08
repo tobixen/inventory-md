@@ -52,18 +52,17 @@ Suggest recipes that prioritize using items from the inventory, especially items
 ### Using inventory.json (preferred)
 
 ```bash
-cd $INVENTORY_DIR
-inventory-md parse --auto   # regenerate inventory.json
+cd $INVENTORY_DIR && inventory-md parse --auto   # regenerate inventory.json
 ```
 
 ### Find food items sorted by expiry date
 
 ```bash
-inventory-md expiring inventory.json            # expired items
-inventory-md expiring inventory.json --limit 10
-inventory-md expiring inventory.json --before 2026-06
-inventory-md expiring inventory.json --all
-inventory-md expiring inventory.json --food     # food only (uses vocabulary.json)
+inventory-md expiring -d $INVENTORY_DIR            # expired items
+inventory-md expiring -d $INVENTORY_DIR --limit 10
+inventory-md expiring -d $INVENTORY_DIR --before 2026-06
+inventory-md expiring -d $INVENTORY_DIR --all
+inventory-md expiring -d $INVENTORY_DIR --food     # food only (uses vocabulary.json)
 ```
 
 ### Look up specific items (id, location, best-before)
@@ -73,8 +72,8 @@ location/bb of the exact items you want in an ingredient list — including fres
 produce with no bb yet (e.g. just-bought asparagus, onions, tomatoes) — use:
 
 ```bash
-inventory-md lookup inventory.json --id bacon-pikok --id asparagus-2026-06-06
-inventory-md lookup inventory.json --match onion --match tomato   # substring on id+name
+inventory-md lookup -d $INVENTORY_DIR --id bacon-pikok --id asparagus-2026-06-06
+inventory-md lookup -d $INVENTORY_DIR --match onion --match tomato   # substring on id+name
 ```
 
 (`scripts/find_expiring_items.py` and `scripts/lookup_items.py` remain as thin
@@ -113,9 +112,9 @@ The file should be reusable, so it should contain all items needed, both those n
 Resolve the category with the vocabulary tooling.
 
 ```bash
-inventory-md vocabulary lookup lemon
-inventory-md vocabulary lookup "sweet pepper"
-inventory-md vocabulary lookup "onion"
+inventory-md vocabulary lookup -d $INVENTORY_DIR lemon
+inventory-md vocabulary lookup -d $INVENTORY_DIR "sweet pepper"
+inventory-md vocabulary lookup -d $INVENTORY_DIR "onion"
 ```
 
 ## Recipe File Format

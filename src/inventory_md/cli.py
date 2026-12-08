@@ -861,6 +861,65 @@ def config_command(show: bool = False, show_path: bool = False) -> int:
     return 0
 
 
+_DIRECTORY_HELP = (
+    "Inventory directory; its inventory-md.yaml is read as the project config "
+    "(default: the current directory if it holds an inventory, else that of the configured inventory_file)"
+)
+
+
+def _add_directory_arg(parser: argparse.ArgumentParser, group: argparse._MutuallyExclusiveGroup | None = None) -> None:
+    """Add ``-d/--directory DIR``, the inventory directory, to a command (into *group* if given)."""
+    (group or parser).add_argument("--directory", "-d", type=Path, help=_DIRECTORY_HELP)
+    # Tells main() that args.directory is this option, not some command's positional directory.
+    parser.set_defaults(directory_option=True)
+
+
+def _add_json_location_args(parser: argparse.ArgumentParser) -> None:
+    """Add the inventory.json location to a read command: ``-d DIR``, or the older positional file."""
+    group = parser.add_mutually_exclusive_group()
+    _add_directory_arg(parser, group)
+    group.add_argument("file", type=Path, nargs="?", help="inventory.json to read (alternative to -d)")
+
+
+def _add_md_location_args(parser: argparse.ArgumentParser) -> None:
+    """Add the inventory.md location to a write command: ``-d DIR``, or the older ``--file``."""
+    group = parser.add_mutually_exclusive_group()
+    _add_directory_arg(parser, group)
+    group.add_argument("--file", type=Path, dest="file", help="inventory.md to edit (alternative to -d)")
+
+
+def _holds_inventory(directory: Path) -> bool:
+    """Whether *directory* is an inventory directory: it has an inventory.md or an inventory.json."""
+    return (directory / "inventory.md").exists() or (directory / "inventory.json").exists()
+
+
+def _inventory_md(args: argparse.Namespace, config: Config) -> Path:
+    """Where the inventory is, as its inventory.md.
+
+    ``-d DIR``, else the current directory if it holds an inventory, else the
+    configured inventory_file, else the current directory.
+    """
+    directory = getattr(args, "directory", None)
+    if directory is not None:
+        return Path(directory).resolve() / "inventory.md"
+    cwd = Path.cwd()
+    if config.inventory_file and not _holds_inventory(cwd):
+        return config.inventory_file.resolve()
+    return cwd / "inventory.md"
+
+
+def _inventory_dir(args: argparse.Namespace, config: Config) -> Path:
+    """The inventory directory, found as in :func:`_inventory_md`."""
+    return _inventory_md(args, config).parent
+
+
+def _resolve_json_path(args: argparse.Namespace, config: Config) -> Path:
+    """The inventory.json for a read command: the positional file, else ``inventory.json`` in the inventory directory."""
+    if args.file is not None:
+        return args.file
+    return _inventory_dir(args, config) / "inventory.json"
+
+
 def main(argv: list[str] | None = None) -> int:
     """Main entry point for the CLI."""
     # Load configuration (used for defaults)
@@ -952,6 +1011,7 @@ Examples:
     sl_parser.add_argument(
         "--stdout", action="store_true", help="Print shopping list to stdout instead of writing file"
     )
+    _add_directory_arg(sl_parser)
 
     # Expiring command
     expiring_parser = subparsers.add_parser(
@@ -973,9 +1033,7 @@ Note: --category matches the item's category metadata (hierarchy-aware via
 vocabulary.json), not its ID. Items not tagged with the category are not shown.
         """,
     )
-    expiring_parser.add_argument(
-        "file", type=Path, nargs="?", help="inventory.json to read (default: ./inventory.json)"
-    )
+    _add_json_location_args(expiring_parser)
     expiring_parser.add_argument("--food", action="store_true", help="Only show food items (uses vocabulary.json)")
     expiring_parser.add_argument(
         "--category",
@@ -1006,7 +1064,7 @@ Examples:
   inventory-md lookup --match onion --match tomato   # substring on id+name
         """,
     )
-    lookup_parser.add_argument("file", type=Path, nargs="?", help="inventory.json to read (default: ./inventory.json)")
+    _add_json_location_args(lookup_parser)
     lookup_parser.add_argument("--id", action="append", default=[], dest="ids", help="Exact item ID (repeatable)")
     lookup_parser.add_argument(
         "--match",
@@ -1032,9 +1090,7 @@ Examples:
         """,
     )
     container_parser.add_argument("container_id", help="Container ID to list (e.g. pantry, fridge, food1)")
-    container_parser.add_argument(
-        "file", type=Path, nargs="?", help="inventory.json to read (default: ./inventory.json)"
-    )
+    _add_json_location_args(container_parser)
     container_parser.add_argument(
         "--no-children", action="store_true", help="List only the named container, not its sub-containers"
     )
@@ -1075,9 +1131,7 @@ Examples:
     add_parser.add_argument("--tag", action="append", dest="tags", help="Tag (repeatable), e.g. condition:new")
     add_parser.add_argument("--no-bb-check", action="store_true", help="Skip the food-without-best-before check")
     add_parser.add_argument("--strict", action="store_true", help="Treat unresolved categories as errors, not warnings")
-    add_parser.add_argument(
-        "--file", type=Path, dest="file", help="inventory.md to edit (default: configured or ./inventory.md)"
-    )
+    _add_md_location_args(add_parser)
 
     # Edit command — change fields on an existing item line in inventory.md
     edit_parser = subparsers.add_parser(
@@ -1131,9 +1185,7 @@ Examples:
     edit_parser.add_argument(
         "--dry-run", action="store_true", help="Validate and report the new line without writing the file"
     )
-    edit_parser.add_argument(
-        "--file", type=Path, dest="file", help="inventory.md to edit (default: configured or ./inventory.md)"
-    )
+    _add_md_location_args(edit_parser)
 
     # Move command
     move_parser = subparsers.add_parser(
@@ -1156,9 +1208,7 @@ Examples:
     move_parser.add_argument(
         "--dry-run", action="store_true", help="Validate and report the move without writing the file"
     )
-    move_parser.add_argument(
-        "--file", type=Path, dest="file", help="inventory.md to edit (default: configured or ./inventory.md)"
-    )
+    _add_md_location_args(move_parser)
 
     # Remove command
     remove_parser = subparsers.add_parser(
@@ -1185,9 +1235,7 @@ Examples:
     remove_parser.add_argument(
         "--dry-run", action="store_true", help="Validate and report the removal without writing the file"
     )
-    remove_parser.add_argument(
-        "--file", type=Path, dest="file", help="inventory.md to edit (default: configured or ./inventory.md)"
-    )
+    _add_md_location_args(remove_parser)
 
     # Ean command — ad-hoc barcode lookup
     ean_parser = subparsers.add_parser(
@@ -1211,7 +1259,7 @@ Examples:
         """,
     )
     ean_parser.add_argument("eans", nargs="+", metavar="EAN", help="Barcode(s) to look up")
-    ean_parser.add_argument("--directory", "-d", type=Path, help="Inventory directory (default: current)")
+    _add_directory_arg(ean_parser)
     ean_parser.add_argument("--json", "-j", action="store_true", help="Output as JSON")
     ean_parser.add_argument("--no-tingbok", action="store_true", help="Skip the tingbok lookup (inventory only)")
 
@@ -1335,13 +1383,13 @@ Examples:
   inventory-md vocabulary list --directory ~/my-inventory
         """,
     )
-    vocab_list.add_argument("--directory", "-d", type=Path, help="Inventory directory (default: current)")
+    _add_directory_arg(vocab_list)
     vocab_list.add_argument("--json", "-j", action="store_true", help="Output as JSON")
 
     # vocabulary lookup
     vocab_lookup = vocab_subparsers.add_parser("lookup", help="Look up a concept by label")
     vocab_lookup.add_argument("label", help="Label to look up (prefLabel or altLabel)")
-    vocab_lookup.add_argument("--directory", "-d", type=Path, help="Inventory directory (default: current)")
+    _add_directory_arg(vocab_lookup)
     vocab_lookup.add_argument(
         "--lang",
         "-l",
@@ -1350,7 +1398,7 @@ Examples:
 
     # vocabulary tree
     vocab_tree = vocab_subparsers.add_parser("tree", help="Show category hierarchy as tree")
-    vocab_tree.add_argument("--directory", "-d", type=Path, help="Inventory directory (default: current)")
+    _add_directory_arg(vocab_tree)
 
     # vocabulary search
     vocab_search = vocab_subparsers.add_parser(
@@ -1367,13 +1415,17 @@ Examples:
         """,
     )
     vocab_search.add_argument("label", help="Category label or path to search for")
-    vocab_search.add_argument("--directory", "-d", type=Path, help="Inventory directory (default: current)")
+    _add_directory_arg(vocab_search)
     vocab_search.add_argument("--json", "-j", action="store_true", help="Output as JSON")
 
     # Enable shell tab completion
     argcomplete.autocomplete(parser_cli)
 
     args = parser_cli.parse_args(argv)
+
+    # -d DIR: the inventory directory's own config takes the place of the cwd's
+    if getattr(args, "directory_option", False) and args.directory is not None:
+        config = Config(project_dir=Path(args.directory).resolve())
 
     if args.command == "config":
         return config_command(show=getattr(args, "show", False), show_path=getattr(args, "path", False))
@@ -1465,7 +1517,7 @@ Examples:
         return shopping_list_command(args, config)
     elif args.command == "expiring":
         return queries.expiring_command(
-            args.file or Path("inventory.json"),
+            _resolve_json_path(args, config),
             food_only=args.food,
             category=args.category,
             limit=args.limit,
@@ -1474,10 +1526,10 @@ Examples:
             lang=config.lang or "en",
         )
     elif args.command == "lookup":
-        return queries.lookup_command(args.file or Path("inventory.json"), args.ids, args.matches)
+        return queries.lookup_command(_resolve_json_path(args, config), args.ids, args.matches)
     elif args.command == "container":
         return queries.container_command(
-            args.file or Path("inventory.json"),
+            _resolve_json_path(args, config),
             args.container_id,
             include_children=not args.no_children,
         )
@@ -1496,13 +1548,11 @@ Examples:
         return 1
 
 
-def _resolve_md_path(args, config: Config) -> Path:
-    """The markdown source for a write command: --file, else config, else ./inventory.md."""
+def _resolve_md_path(args: argparse.Namespace, config: Config) -> Path:
+    """The markdown source for a write command: --file, else as found by :func:`_inventory_md`."""
     if args.file is not None:
         return args.file
-    if config.inventory_file:
-        return Path(config.inventory_file)
-    return Path("inventory.md")
+    return _inventory_md(args, config)
 
 
 def add_item_command(args, config: Config) -> int:
@@ -1670,10 +1720,7 @@ def remove_item_command(args, config: Config) -> int:
 
 def shopping_list_command(args, config: Config) -> int:
     """Handle the shopping-list subcommand."""
-    # Resolve inventory directory from config or CWD
-    inventory_dir = Path.cwd()
-    if config.inventory_file:
-        inventory_dir = Path(config.inventory_file).resolve().parent
+    inventory_dir = _inventory_dir(args, config)
 
     inventory_json = inventory_dir / "inventory.json"
     if not inventory_json.exists():
@@ -1847,8 +1894,7 @@ def ean_command(args, config: Config) -> int:
     tingbok — a miss the caller has to act on, e.g. by reading the digits off
     the label again.
     """
-    directory = Path(args.directory).resolve() if getattr(args, "directory", None) else Path.cwd()
-    inventory_json = directory / "inventory.json"
+    inventory_json = _inventory_dir(args, config) / "inventory.json"
     use_tingbok = not getattr(args, "no_tingbok", False)
 
     entries = [_ean_lookup(ean, inventory_json, config, use_tingbok) for ean in args.eans]
@@ -1877,11 +1923,7 @@ def _load_local_vocab(directory: Path) -> dict:
 
 def vocabulary_command(args, config: Config) -> int:
     """Handle vocabulary subcommands."""
-    directory = getattr(args, "directory", None)
-    if directory is None:
-        directory = Path.cwd()
-    else:
-        directory = Path(directory).resolve()
+    directory = _inventory_dir(args, config)
 
     if args.vocab_command == "search":
         return _vocabulary_search_command(args, config, directory)

@@ -111,6 +111,36 @@ See also the [data design document](docs/DATA_DESIGN.md)
 
 ## CLI Commands
 
+### Where the inventory is
+
+The commands that read or edit an existing inventory — `lookup`, `container`,
+`expiring`, `ean`, `vocabulary`, `shopping-list`, `add`, `edit`, `move` and
+`remove` — all find it the same way:
+
+1. `-d DIR` / `--directory DIR`, if given;
+2. otherwise the current directory, if it holds an inventory (an
+   `inventory.md` or an `inventory.json`);
+3. otherwise `inventory_file` from the configuration;
+4. otherwise the current directory.
+
+The read commands use `inventory.json` in that directory (beside
+`inventory_file`, in case 3); the editing commands use `inventory.md` there, or
+`inventory_file` itself.  `~` in `inventory_file` is expanded, and a relative
+path is taken relative to the config file that sets it.
+
+With `-d DIR`, `DIR/inventory-md.yaml` (or `.json`) is read as the project
+configuration in place of the current directory's, so `lang`, `tingbok.url`
+and the like follow the inventory.
+
+The older forms still work: an explicit `inventory.json` path as a positional
+argument to `lookup`, `container` and `expiring`, and `--file inventory.md` to
+the editing commands.  Neither can be combined with `-d`.
+
+```bash
+inventory-md lookup -d ~/my-inventory --match onion
+inventory-md move -d ~/my-inventory wd40-200ml TB-23
+```
+
 ### `init` - Initialize a new inventory
 
 ```bash

@@ -6,6 +6,9 @@ Supports loading configuration from multiple locations, merged with precedence:
 2. ~/.config/inventory-md/config.yaml or config.json
 3. ./inventory-md.yaml or ./inventory-md.json (highest priority)
 
+The project-local location (3) is the current directory, or the inventory
+directory given with ``-d DIR``, which then replaces it.
+
 All found config files are merged, with later files overriding earlier ones.
 YAML is checked before JSON at each location. Environment variables
 (INVENTORY_MD_*) have the highest priority.
@@ -29,6 +32,11 @@ from typing import Any
 CONFIG_FILENAMES = ["inventory-md.yaml", "inventory-md.json"]
 # Config filenames for system/user config directories (already namespaced by directory)
 CONFIG_USER_FILENAMES = ["config.yaml", "config.json"]
+# System-wide config directory (lowest priority)
+SYSTEM_CONFIG_DIR = Path("/etc/inventory-md")
+# Config keys holding paths: ``~`` is expanded, and a relative path is taken
+# relative to the directory of the config file that sets it.
+PATH_KEYS = ("inventory_file", "wanted_file")
 
 DEFAULTS: dict[str, Any] = {
     "lang": "en",  # Default language for the inventory
@@ -49,32 +57,34 @@ DEFAULTS: dict[str, Any] = {
 }
 
 
-def _get_config_dirs() -> list[Path]:
+def _get_config_dirs(project_dir: Path | None = None) -> list[Path]:
     """Get list of config directories to search, in merge order (lowest priority first)."""
     return [
-        Path("/etc/inventory-md"),
+        SYSTEM_CONFIG_DIR,
         Path.home() / ".config" / "inventory-md",
-        Path.cwd(),
+        project_dir or Path.cwd(),
     ]
 
 
-def find_config_files() -> list[Path]:
+def find_config_files(project_dir: Path | None = None) -> list[Path]:
     """Find all existing config files, in merge order (lowest priority first).
 
     Searches in order:
     1. /etc/inventory-md/config.yaml or config.json (lowest priority)
     2. ~/.config/inventory-md/config.yaml or config.json
-    3. ./inventory-md.yaml or ./inventory-md.json (highest priority)
+    3. inventory-md.yaml or inventory-md.json in *project_dir*, by default
+       the current directory (highest priority)
 
     Returns list of found files. At each location, only the first found
     file (YAML before JSON) is included.
     """
-    config_dirs = _get_config_dirs()
+    project = project_dir or Path.cwd()
+    config_dirs = _get_config_dirs(project_dir)
     found_files = []
 
     for dir_path in config_dirs:
-        # Use different filenames for cwd vs standard config dirs
-        filenames = CONFIG_FILENAMES if dir_path == Path.cwd() else CONFIG_USER_FILENAMES
+        # Use different filenames for the project dir vs standard config dirs
+        filenames = CONFIG_FILENAMES if dir_path == project else CONFIG_USER_FILENAMES
         for filename in filenames:
             path = dir_path / filename
             if path.exists():
@@ -104,6 +114,15 @@ def _deep_merge(base: dict, override: dict) -> dict:
     return base
 
 
+def _anchor_paths(file_config: dict[str, Any], path: Path) -> dict[str, Any]:
+    """Expand ``~`` in the path keys of one config file, and anchor relative ones at its directory."""
+    for key in PATH_KEYS:
+        value = file_config.get(key)
+        if isinstance(value, str) and value:
+            file_config[key] = str(path.parent / Path(value).expanduser())
+    return file_config
+
+
 def _load_config_file(path: Path) -> dict[str, Any]:
     """Load a single config file and return its contents.
 
@@ -125,13 +144,14 @@ def _load_config_file(path: Path) -> dict[str, Any]:
                 "PyYAML required for .yaml config files. Install with: pip install inventory-md[yaml]"
             ) from e
         with open(path, encoding="utf-8") as f:
-            return yaml.safe_load(f) or {}
+            data = yaml.safe_load(f) or {}
     else:
         with open(path, encoding="utf-8") as f:
-            return json.load(f)
+            data = json.load(f)
+    return _anchor_paths(data, path)
 
 
-def load_config(path: Path | None = None) -> dict[str, Any]:
+def load_config(path: Path | None = None, project_dir: Path | None = None) -> dict[str, Any]:
     """Load config from file(s), merging with defaults.
 
     If path is provided, only that file is loaded. Otherwise, all config
@@ -139,13 +159,15 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
     1. Built-in defaults (lowest priority)
     2. /etc/inventory-md/config.yaml or config.json
     3. ~/.config/inventory-md/config.yaml or config.json
-    4. ./inventory-md.yaml or ./inventory-md.json
+    4. inventory-md.yaml or inventory-md.json in *project_dir* (default: cwd)
     5. Environment variables INVENTORY_MD_* (highest priority)
 
     Args:
         path: Optional explicit path to config file. If provided, only this
               file is loaded (plus defaults and env vars). If None, all
               standard locations are searched and merged.
+        project_dir: The project-local config directory, in place of the
+              current directory (the inventory directory given with -d).
 
     Returns:
         Merged configuration dictionary with defaults applied.
@@ -164,7 +186,7 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
             _deep_merge(config, file_config)
     else:
         # Load and merge all config files from standard locations
-        for config_path in find_config_files():
+        for config_path in find_config_files(project_dir):
             file_config = _load_config_file(config_path)
             _deep_merge(config, file_config)
 
@@ -249,20 +271,23 @@ def get_config_value(config: dict[str, Any], key: str, default: Any = None) -> A
 class Config:
     """Configuration holder with convenient access methods."""
 
-    def __init__(self, path: Path | None = None):
+    def __init__(self, path: Path | None = None, project_dir: Path | None = None):
         """Initialize config, loading from file(s).
 
         Args:
             path: Optional explicit path to config file. If provided, only
                   this file is loaded. Otherwise, all standard locations
                   are searched and merged.
+            project_dir: The project-local config directory, in place of
+                  the current directory (the inventory directory given
+                  with -d).
         """
         self._explicit_path = path
         if path is not None:
             self._paths = [path] if path.exists() else []
         else:
-            self._paths = find_config_files()
-        self._data = load_config(path)
+            self._paths = find_config_files(project_dir)
+        self._data = load_config(path, project_dir)
 
     @property
     def path(self) -> Path | None:
@@ -294,15 +319,15 @@ class Config:
     # Convenience properties for common settings
     @property
     def inventory_file(self) -> Path | None:
-        """Return inventory_file path if configured."""
+        """Return inventory_file path if configured, with ``~`` expanded."""
         val = self.get("inventory_file")
-        return Path(val) if val else None
+        return Path(val).expanduser() if val else None
 
     @property
     def wanted_file(self) -> Path | None:
-        """Return wanted_file path if configured."""
+        """Return wanted_file path if configured, with ``~`` expanded."""
         val = self.get("wanted_file")
-        return Path(val) if val else None
+        return Path(val).expanduser() if val else None
 
     @property
     def base_url(self) -> str | None:
