@@ -93,6 +93,19 @@ def find_config_files(project_dir: Path | None = None) -> list[Path]:
     return found_files
 
 
+def load_project_config(directory: Path) -> dict[str, Any]:
+    """The settings of *directory*'s own ``inventory-md.yaml`` (or ``.json``) alone, unmerged.
+
+    Empty if the directory has no config file.  Path keys are anchored as in a
+    merged load.
+    """
+    for filename in CONFIG_FILENAMES:
+        path = directory / filename
+        if path.exists():
+            return _load_config_file(path)
+    return {}
+
+
 def find_config_file() -> Path | None:
     """Find the highest-priority existing config file.
 

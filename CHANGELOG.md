@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **One rule for where the inventory is, and the current directory wins** — without `-d`, every command now uses the current directory if it holds an inventory (an `inventory.md` or `inventory.json`), else the configured `inventory_file`. The read commands (`lookup`, `container`, `expiring`, `ean`, `vocabulary`) used to ignore `inventory_file`, and `add`, `edit`, `move`, `remove` and `shopping-list` used it even from inside another inventory.
+- **`parse` and the wanted-items file follow the same rule** — `parse` takes `-d DIR` too, and without a file or `-d` it finds the inventory like the other commands, where it used `inventory_file` even from inside another inventory and failed with none configured. `parse` and `shopping-list` use a configured `wanted_file` (also one set by `INVENTORY_MD_WANTED_FILE`) only where `inventory_file` also picked the inventory (an `inventory.md` given to `parse` that is that file counts), or where the inventory directory's own `inventory-md.yaml` sets it; otherwise `wanted-items.md` in the inventory directory, so a shopping list is no longer computed from another inventory's wanted items. `parse` without `--wanted-items` now generates the shopping list whenever that file exists, as `--auto` did.
 - **`~` and relative paths in `inventory_file` and `wanted_file`** — `~` is expanded, and a relative path is taken relative to the config file that sets it, not to the current directory.
 
 ### Fixed

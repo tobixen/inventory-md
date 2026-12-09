@@ -1413,3 +1413,158 @@ class TestInventoryLocation:
     def test_file_and_directory_conflict(self, inv, argv) -> None:
         with pytest.raises(SystemExit):
             cli.main([*argv, "--file", str(inv / "inventory.md"), "-d", str(inv)])
+
+    # parse follows the same rule, and writes inventory.json beside the inventory.md it found
+
+    @pytest.fixture
+    def offline(self, inv, monkeypatch) -> None:
+        """No tingbok, so parse makes no network calls."""
+        monkeypatch.setenv("INVENTORY_MD_TINGBOK__URL", "")
+
+    @staticmethod
+    def _parsed(directory: Path) -> bool:
+        """Whether parse wrote *directory*/inventory.json from its inventory.md (the fixture's JSON lacks wd40)."""
+        return "wd40" in (directory / "inventory.json").read_text(encoding="utf-8")
+
+    @pytest.mark.parametrize("flag", ["-d", "--directory"])
+    def test_parse_takes_directory(self, inv, offline, flag) -> None:
+        assert cli.main(["parse", "--no-push", flag, str(inv)]) == 0
+        assert self._parsed(inv)
+
+    def test_parse_uses_cwd(self, inv, offline, monkeypatch) -> None:
+        monkeypatch.chdir(inv)
+        assert cli.main(["parse", "--no-push"]) == 0
+        assert self._parsed(inv)
+
+    def test_parse_honours_inventory_file(self, inv, offline, monkeypatch) -> None:
+        self._configure(monkeypatch, inv / "inventory.md")
+        assert cli.main(["parse", "--no-push"]) == 0
+        assert self._parsed(inv)
+
+    def test_parse_cwd_beats_inventory_file(self, inv, decoy, offline, monkeypatch) -> None:
+        self._configure(monkeypatch, decoy / "inventory.md")
+        monkeypatch.chdir(inv)
+        assert cli.main(["parse", "--no-push"]) == 0
+        assert self._parsed(inv)
+        assert not self._parsed(decoy)
+
+    def test_parse_directory_beats_inventory_file(self, inv, decoy, offline, monkeypatch) -> None:
+        self._configure(monkeypatch, decoy / "inventory.md")
+        assert cli.main(["parse", "--no-push", "-d", str(inv)]) == 0
+        assert self._parsed(inv)
+        assert not self._parsed(decoy)
+
+    def test_parse_file_and_directory_conflict(self, inv) -> None:
+        with pytest.raises(SystemExit):
+            cli.main(["parse", str(inv / "inventory.md"), "-d", str(inv)])
+
+    # The wanted-items file: -w, else the configured wanted_file only where the
+    # configuration also picked the inventory (or the inventory's own config sets
+    # it), else wanted-items.md in the inventory directory.
+
+    _WANTED = "## Rice\n\n* category:rice - Rice target:qty:2\n"
+    _DECOY_WANTED = "## Decoy section\n\n* category:decoy - Decoy target:qty:2\n"
+
+    @pytest.fixture
+    def wanted(self, inv, decoy, monkeypatch) -> None:
+        """inv has its own wanted-items.md; the configured wanted_file is the decoy's."""
+        (inv / "wanted-items.md").write_text(self._WANTED, encoding="utf-8")
+        (decoy / "wanted-items.md").write_text(self._DECOY_WANTED, encoding="utf-8")
+        monkeypatch.setenv("INVENTORY_MD_WANTED_FILE", str(decoy / "wanted-items.md"))
+
+    def test_shopping_list_directory_beats_wanted_file(self, inv, wanted, capsys) -> None:
+        assert cli.main(["shopping-list", "-d", str(inv), "--stdout"]) == 0
+        out = capsys.readouterr().out
+        assert "Rice" in out
+        assert "Decoy" not in out
+
+    def test_shopping_list_cwd_beats_wanted_file(self, inv, wanted, monkeypatch, capsys) -> None:
+        monkeypatch.chdir(inv)
+        assert cli.main(["shopping-list", "--stdout"]) == 0
+        out = capsys.readouterr().out
+        assert "Rice" in out
+        assert "Decoy" not in out
+
+    def test_shopping_list_wanted_file_with_inventory_file(self, inv, decoy, wanted, monkeypatch, capsys) -> None:
+        """Where inventory_file picked the inventory, the configured wanted_file goes with it."""
+        self._configure(monkeypatch, inv / "inventory.md")
+        assert cli.main(["shopping-list", "--stdout"]) == 0
+        assert "Decoy section" in capsys.readouterr().out
+
+    def test_shopping_list_wanted_file_from_own_config(self, inv, monkeypatch, capsys) -> None:
+        """A wanted_file set in the inventory directory's own config belongs to that inventory."""
+        (inv / "my-wants.md").write_text(self._DECOY_WANTED, encoding="utf-8")
+        (inv / "inventory-md.yaml").write_text("wanted_file: my-wants.md\n", encoding="utf-8")
+        assert cli.main(["shopping-list", "-d", str(inv), "--stdout"]) == 0
+        assert "Decoy section" in capsys.readouterr().out
+
+    def test_shopping_list_explicit_wanted_beats_all(self, inv, decoy, wanted, capsys) -> None:
+        assert cli.main(["shopping-list", "-d", str(inv), "-w", str(decoy / "wanted-items.md"), "--stdout"]) == 0
+        assert "Decoy section" in capsys.readouterr().out
+
+    def test_parse_directory_beats_wanted_file(self, inv, wanted, offline) -> None:
+        assert cli.main(["parse", "--no-push", "-d", str(inv)]) == 0
+        shopping = (inv / "shopping-list.md").read_text(encoding="utf-8")
+        assert "Rice" in shopping
+        assert "Decoy" not in shopping
+
+    def test_parse_cwd_beats_wanted_file(self, inv, wanted, offline, monkeypatch) -> None:
+        monkeypatch.chdir(inv)
+        assert cli.main(["parse", "--no-push"]) == 0
+        shopping = (inv / "shopping-list.md").read_text(encoding="utf-8")
+        assert "Rice" in shopping
+        assert "Decoy" not in shopping
+
+    def test_parse_without_wanted_items_writes_no_shopping_list(self, inv, offline) -> None:
+        assert cli.main(["parse", "--no-push", "-d", str(inv)]) == 0
+        assert not (inv / "shopping-list.md").exists()
+
+    def test_parse_file_beats_wanted_file(self, inv, wanted, offline) -> None:
+        """An explicit inventory.md picks the inventory as -d does, its wanted-items.md included."""
+        assert cli.main(["parse", "--no-push", str(inv / "inventory.md")]) == 0
+        assert "Decoy" not in (inv / "shopping-list.md").read_text(encoding="utf-8")
+
+    def test_parse_auto_takes_directory(self, inv, offline) -> None:
+        assert cli.main(["parse", "--auto", "--no-push", "-d", str(inv)]) == 0
+        assert self._parsed(inv)
+
+    def test_parse_wanted_file_with_inventory_file(self, inv, wanted, offline, monkeypatch) -> None:
+        """Where inventory_file picked the inventory, parse uses the configured wanted_file."""
+        self._configure(monkeypatch, inv / "inventory.md")
+        assert cli.main(["parse", "--no-push"]) == 0
+        assert "Decoy section" in (inv / "shopping-list.md").read_text(encoding="utf-8")
+
+    def test_parse_file_that_is_inventory_file_keeps_wanted_file(self, inv, wanted, offline, monkeypatch) -> None:
+        """An explicit path to the configured inventory_file counts as picked by it."""
+        self._configure(monkeypatch, inv / "inventory.md")
+        monkeypatch.chdir(inv)
+        assert cli.main(["parse", "--no-push", "inventory.md"]) == 0
+        assert "Decoy section" in (inv / "shopping-list.md").read_text(encoding="utf-8")
+
+    def test_parse_wanted_file_from_own_config(self, inv, offline) -> None:
+        """A wanted_file set in the inventory directory's own config belongs to that inventory."""
+        (inv / "my-wants.md").write_text(self._DECOY_WANTED, encoding="utf-8")
+        (inv / "inventory-md.yaml").write_text(f"wanted_file: {inv / 'my-wants.md'}\n", encoding="utf-8")
+        assert cli.main(["parse", "--no-push", "-d", str(inv)]) == 0
+        assert "Decoy section" in (inv / "shopping-list.md").read_text(encoding="utf-8")
+
+    def test_parse_relative_wanted_file_anchored_at_inventory(self, inv, offline) -> None:
+        """A relative wanted_file in the inventory's config is the inventory's, not the current directory's."""
+        (inv / "my-wants.md").write_text(self._WANTED, encoding="utf-8")
+        (Path.cwd() / "my-wants.md").write_text(self._DECOY_WANTED, encoding="utf-8")
+        (inv / "inventory-md.yaml").write_text("wanted_file: my-wants.md\n", encoding="utf-8")
+        assert cli.main(["parse", "--no-push", "-d", str(inv)]) == 0
+        shopping = (inv / "shopping-list.md").read_text(encoding="utf-8")
+        assert "Rice" in shopping
+        assert "Decoy" not in shopping
+
+    def test_parse_validate_writes_no_shopping_list(self, inv, wanted, offline) -> None:
+        assert cli.main(["parse", "--no-push", "--validate", "-d", str(inv)]) == 0
+        assert not (inv / "shopping-list.md").exists()
+
+    def test_parse_directory_takes_sections_from_its_config(self, inv, offline) -> None:
+        """parse -d reads the section names that get no ID: prefix from DIR's config, not the cwd's."""
+        (inv / "inventory.md").write_text("# Preface\n\n## About\n\nText.\n\n" + self._MD, encoding="utf-8")
+        (inv / "inventory-md.yaml").write_text("sections:\n  intro: Preface\n", encoding="utf-8")
+        assert cli.main(["parse", "--no-push", "-d", str(inv)]) == 0
+        assert "## About\n" in (inv / "inventory.md").read_text(encoding="utf-8")

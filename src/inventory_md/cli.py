@@ -16,7 +16,7 @@ import argcomplete
 
 from . import additem, barcodes, edititem, moveitem, parser, queries, removeitem, shopping_list, vocabulary
 from ._version import __version__
-from .config import Config, load_config
+from .config import Config, load_config, load_project_config
 
 
 def _parse_inventory_price(price_str: str | None, shop: str | None = None) -> dict | None:
@@ -182,8 +182,14 @@ def parse_command(
     tingbok_url: str | None = None,
     no_push: bool = False,
     verbose: bool = False,
+    sections: dict | None = None,
 ) -> int:
-    """Parse inventory markdown file and generate JSON."""
+    """Parse inventory markdown file and generate JSON.
+
+    *sections* are the configured section names (``intro``,
+    ``numbering_scheme``) whose sub-headings get no ``ID:`` prefix; by default
+    they are read from the configuration of the current directory.
+    """
     md_file = Path(md_file).resolve()
 
     if not md_file.exists():
@@ -198,8 +204,7 @@ def parse_command(
         # Add ID: prefixes to container headers if not validating
         if not validate_only:
             print("🔍 Checking for duplicate container IDs...")
-            _cfg = load_config()
-            _sections_cfg = _cfg.get("sections", {})
+            _sections_cfg = sections if sections is not None else load_config().get("sections", {})
             _skip = [_sections_cfg.get("intro", "Intro"), _sections_cfg.get("numbering_scheme", "Nummereringsregime")]
             changes, duplicates = parser.add_container_id_prefixes(md_file, skip_sections=_skip)
 
@@ -893,24 +898,50 @@ def _holds_inventory(directory: Path) -> bool:
     return (directory / "inventory.md").exists() or (directory / "inventory.json").exists()
 
 
-def _inventory_md(args: argparse.Namespace, config: Config) -> Path:
-    """Where the inventory is, as its inventory.md.
+def _locate_inventory(args: argparse.Namespace, config: Config) -> tuple[Path, bool]:
+    """Where the inventory is, as its inventory.md, and whether the configured inventory_file said so.
 
     ``-d DIR``, else the current directory if it holds an inventory, else the
     configured inventory_file, else the current directory.
     """
     directory = getattr(args, "directory", None)
     if directory is not None:
-        return Path(directory).resolve() / "inventory.md"
+        return Path(directory).resolve() / "inventory.md", False
     cwd = Path.cwd()
     if config.inventory_file and not _holds_inventory(cwd):
-        return config.inventory_file.resolve()
-    return cwd / "inventory.md"
+        return config.inventory_file.resolve(), True
+    return cwd / "inventory.md", False
+
+
+def _inventory_md(args: argparse.Namespace, config: Config) -> Path:
+    """Where the inventory is, as its inventory.md (see :func:`_locate_inventory`)."""
+    return _locate_inventory(args, config)[0]
 
 
 def _inventory_dir(args: argparse.Namespace, config: Config) -> Path:
-    """The inventory directory, found as in :func:`_inventory_md`."""
+    """The inventory directory, found as in :func:`_locate_inventory`."""
     return _inventory_md(args, config).parent
+
+
+def _wanted_path(args: argparse.Namespace, config: Config, md_file: Path, from_inventory_file: bool) -> Path:
+    """The wanted-items file for the inventory at *md_file*.
+
+    ``--wanted-items``, else the configured wanted_file where the configured
+    inventory_file also picked the inventory, else a wanted_file set by the
+    inventory directory's own config, else ``wanted-items.md`` beside
+    *md_file*.  A wanted_file configured elsewhere would otherwise be used
+    for whichever inventory ``-d`` or the current directory picked.
+    """
+    explicit = getattr(args, "wanted_items", None)
+    if explicit is not None:
+        return explicit
+    if from_inventory_file and config.wanted_file:
+        return config.wanted_file
+    directory = md_file.resolve().parent
+    own = load_project_config(directory).get("wanted_file")
+    if own:
+        return Path(own)
+    return directory / "wanted-items.md"
 
 
 def _resolve_json_path(args: argparse.Namespace, config: Config) -> Path:
@@ -965,11 +996,13 @@ Examples:
 
     # Parse command
     parse_parser = subparsers.add_parser("parse", help="Parse inventory markdown file")
-    parse_parser.add_argument(
+    parse_location = parse_parser.add_mutually_exclusive_group()
+    _add_directory_arg(parse_parser, parse_location)
+    parse_location.add_argument(
         "file",
         type=Path,
         nargs="?",
-        help="Inventory markdown file to parse (default: from config or inventory.md with --auto)",
+        help="Inventory markdown file to parse (alternative to -d)",
     )
     parse_parser.add_argument("--output", "-o", type=Path, help="Output JSON file (default: inventory.json)")
     parse_parser.add_argument("--validate", action="store_true", help="Validate only, do not generate JSON")
@@ -983,7 +1016,7 @@ Examples:
         "--auto",
         "-a",
         action="store_true",
-        help="Auto-detect files: inventory.md and wanted-items.md in current directory",
+        help="Use inventory.md in the current directory even if it holds no inventory, never the configured inventory_file",
     )
     parse_parser.add_argument(
         "--no-push",
@@ -1435,29 +1468,20 @@ Examples:
         include_dated = not getattr(args, "no_dated", False)
         auto_mode = getattr(args, "auto", False)
 
-        # Handle --auto mode
-        if auto_mode:
-            cwd = Path.cwd()
-            md_file = args.file or cwd / "inventory.md"
-            wanted_items = getattr(args, "wanted_items", None)
-            if wanted_items is None:
-                # Auto-detect wanted-items.md
-                wanted_path = cwd / "wanted-items.md"
-                if wanted_path.exists():
-                    wanted_items = wanted_path
-        else:
-            # Try config values, then CLI args
+        if args.file is not None:
+            # An explicit path to the configured inventory_file counts as picked by it
             md_file = args.file
-            if md_file is None:
-                md_file = config.inventory_file
-            wanted_items = getattr(args, "wanted_items", None)
-            if wanted_items is None:
-                wanted_items = config.wanted_file
-            if md_file is None:
-                print(
-                    "Error: inventory file required (or use --auto, or set inventory_file in config)", file=sys.stderr
-                )
-                return 1
+            from_inventory_file = (
+                config.inventory_file is not None and md_file.resolve() == config.inventory_file.resolve()
+            )
+        elif auto_mode and args.directory is None:
+            md_file, from_inventory_file = Path.cwd() / "inventory.md", False
+        else:
+            md_file, from_inventory_file = _locate_inventory(args, config)
+        wanted_items = _wanted_path(args, config, md_file, from_inventory_file)
+        if getattr(args, "wanted_items", None) is None and not wanted_items.exists():
+            # Optional for parse: no wanted-items file, no shopping list
+            wanted_items = None
 
         return parse_command(
             md_file,
@@ -1469,6 +1493,7 @@ Examples:
             tingbok_url=config.tingbok_url,
             no_push=getattr(args, "no_push", False),
             verbose=getattr(args, "verbose", False),
+            sections=config.get("sections", {}),
         )
     elif args.command == "update-template":
         return update_template(args.directory)
@@ -1720,18 +1745,15 @@ def remove_item_command(args, config: Config) -> int:
 
 def shopping_list_command(args, config: Config) -> int:
     """Handle the shopping-list subcommand."""
-    inventory_dir = _inventory_dir(args, config)
+    md_file, from_inventory_file = _locate_inventory(args, config)
+    inventory_dir = md_file.parent
 
     inventory_json = inventory_dir / "inventory.json"
     if not inventory_json.exists():
         print(f"❌ Error: {inventory_json} not found. Run 'inventory-md parse' first.")
         return 1
 
-    wanted_path = getattr(args, "wanted_items", None)
-    if wanted_path is None:
-        wanted_path = config.wanted_file
-    if wanted_path is None:
-        wanted_path = inventory_dir / "wanted-items.md"
+    wanted_path = _wanted_path(args, config, md_file, from_inventory_file)
 
     if not wanted_path.exists():
         print(f"❌ Error: {wanted_path} not found.")

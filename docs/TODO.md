@@ -171,20 +171,9 @@ place of the current directory's config; without `-d`, the current directory
 wins if it holds an inventory, else the configured `inventory_file`. The
 positional `inventory.json` and `--file` forms remain as alternatives. A
 global default in `~/.config` was rejected: one user may keep several
-inventories.
-
-### `parse` and `shopping-list`'s wanted file don't follow that rule yet
-
-Two places still find their files the old way:
-
-- `parse` with no file argument uses the configured `inventory_file`,
-  not `-d DIR`, then the current directory if it holds an inventory, then
-  `inventory_file`.
-- `shopping-list` prefers a configured `wanted_file` over
-  `wanted-items.md` in the inventory directory, even when `-d` or the
-  current directory picked that inventory.
-
-Both should follow the same rule as the other commands.
+inventories. `parse` and the wanted-items file followed on 2026-12-09: a
+configured `wanted_file` only counts where `inventory_file` picked the
+inventory or the inventory's own config sets it.
 
 ### Odds and ends in `api_server.py`
 
