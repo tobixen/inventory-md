@@ -14,33 +14,19 @@ from pathlib import Path
 
 import argcomplete
 
-from . import additem, barcodes, edititem, moveitem, parser, queries, removeitem, shopping_list, vocabulary
+from . import (
+    additem,
+    barcodes,
+    edititem,
+    moveitem,
+    parse_stages,
+    queries,
+    removeitem,
+    shopping_list,
+    vocabulary,
+)
 from ._version import __version__
 from .config import Config, load_config, load_project_config
-
-
-def _parse_inventory_price(price_str: str | None, shop: str | None = None) -> dict | None:
-    """Parse an inventory ``price:`` tag value into a PriceObservation dict.
-
-    Handles format ``CURRENCY:VALUE/UNIT`` (e.g. ``EUR:0.78/piece``).
-    Returns ``None`` if the string cannot be parsed.
-    """
-    if not price_str:
-        return None
-    try:
-        currency, rest = price_str.split(":", 1)
-        if "/" in rest:
-            value_str, unit = rest.rsplit("/", 1)
-        else:
-            value_str, unit = rest, "pcs"
-        return {
-            "currency": currency.upper(),
-            "price": float(value_str),
-            "unit": unit,
-            "shop": shop or None,
-        }
-    except (ValueError, AttributeError):
-        return None
 
 
 def init_inventory(directory: Path, name: str = "My Inventory") -> int:
@@ -183,12 +169,18 @@ def parse_command(
     no_push: bool = False,
     verbose: bool = False,
     sections: dict | None = None,
+    offline: bool = False,
 ) -> int:
     """Parse inventory markdown file and generate JSON.
 
     *sections* are the configured section names (``intro``,
     ``numbering_scheme``) whose sub-headings get no ``ID:`` prefix; by default
     they are read from the configuration of the current directory.
+
+    With *offline*, nothing goes over the network: tingbok is consulted only
+    through the client-side cache and an installed ``tingbok`` package, and no
+    EAN observation is pushed.  The stages themselves live in
+    :mod:`inventory_md.parse_stages`.
     """
     md_file = Path(md_file).resolve()
 
@@ -198,306 +190,89 @@ def parse_command(
 
     if output is None:
         output = md_file.parent / "inventory.json"
+    directory = md_file.parent
 
     tingbok_session = None
     try:
-        # Add ID: prefixes to container headers if not validating
         if not validate_only:
-            print("🔍 Checking for duplicate container IDs...")
             _sections_cfg = sections if sections is not None else load_config().get("sections", {})
             _skip = [_sections_cfg.get("intro", "Intro"), _sections_cfg.get("numbering_scheme", "Nummereringsregime")]
-            changes, duplicates = parser.add_container_id_prefixes(md_file, skip_sections=_skip)
+            parse_stages.add_container_ids(md_file, _skip)
 
-            if duplicates:
-                print("⚠️  Found duplicate container IDs:")
-                for orig_id, new_ids in duplicates.items():
-                    print(f"   {orig_id} → {', '.join(new_ids)}")
+        data = parse_stages.parse_and_validate(md_file)
+        if validate_only:
+            return 0
 
-            if changes > 0:
-                print(f"✏️  Added ID: prefix to {changes} container headers")
+        parse_stages.write_inventory_json(data, output, lang)
+        parse_stages.write_photo_outputs(directory)
+
+        print("\n🏷️  Generating category vocabulary...")
+        if offline and tingbok_url:
+            print(
+                "   Offline (--offline): no network; EANs come from the local cache, "
+                "categories from the cache and an installed tingbok package"
+            )
+        # Single session for all tingbok calls this run; refuses every request when offline.
+        tingbok_session = parse_stages.open_tingbok_session(tingbok_url, offline)
+        tingbok_cache = vocabulary.default_tingbok_cache_dir() if tingbok_url else None
+
+        # Which category sources exist, and what to call them, is tingbok's
+        # to say; this refreshes the local copy before the tree is built.
+        vocabulary.refresh_source_registry(tingbok_url, session=tingbok_session, cache_dir=tingbok_cache)
+
+        labels = parse_stages.collect_category_labels(data, wanted_items)
+        global_vocab = parse_stages.load_category_vocabulary(labels, tingbok_url, lang or "en", tingbok_session)
+        # The inventory's own vocabulary overrides tingbok's
+        local_vocab = vocabulary.merge_vocabularies(global_vocab, parse_stages.load_local_vocabulary(directory))
+        vocab = vocabulary.build_vocabulary_from_inventory(data, local_vocab=local_vocab, lang=lang or "en")
+        category_counts = vocabulary.count_items_per_category(data)
+
+        ean_category_labels: list[str] = []
+        eans = parse_stages.collect_eans(data) if tingbok_url else {}
+        if eans:
+            source = "the local cache (--offline)" if offline else "tingbok"
+            print(f"\n🔖 Looking up {len(eans)} EAN barcode(s) via {source}...")
+            products, ean_category_labels = parse_stages.lookup_eans(
+                eans, tingbok_url, tingbok_session, tingbok_cache, verbose=verbose
+            )
+            misses = sum(1 for p in products.values() if not p)
+            print(f"   {len(eans) - misses} resolved, {misses} not in {'the cache' if offline else 'tingbok'}")
+
+            if offline or no_push:
+                print(f"\n📤 Skipping EAN observation push ({'--offline' if offline else '--no-push'})")
             else:
-                print("✅ All container headers already have ID: prefix")
-
-        print(f"\n🔄 Parsing {md_file}...")
-        data = parser.parse_inventory(md_file)
-
-        print(f"✅ Found {len(data['containers'])} containers")
-
-        # Count total images and items
-        total_images = sum(len(container["images"]) for container in data["containers"])
-        total_items = sum(len(container["items"]) for container in data["containers"])
-        items_with_id = sum(1 for container in data["containers"] for item in container["items"] if item.get("id"))
-        items_with_parent = sum(
-            1 for container in data["containers"] for item in container["items"] if item.get("parent")
-        )
-
-        print(f"✅ Found {total_images} images and {total_items} items")
-        print(f"   - {items_with_id} items with explicit IDs")
-        print(f"   - {items_with_parent} items with parent references")
-
-        # Validate and print issues
-        print("\n🔍 Validating inventory...")
-        issues = parser.validate_inventory(data)
-
-        if issues:
-            print(f"\n⚠️  Found {len(issues)} issue(s):")
-            for issue in issues[:20]:  # Limit to first 20
-                print(f"   {issue}")
-            if len(issues) > 20:
-                print(f"   ... and {len(issues) - 20} more")
-        else:
-            print("✅ No validation issues found!")
-
-        # Save to JSON if not validating
-        if not validate_only:
-            if lang and lang != "en":
-                data["lang"] = lang
-            parser.save_json(data, output)
-            print(f"\n✅ Success! {output} has been updated.")
-
-            # Generate photo directory listings for backup
-            print("\n📸 Generating photo directory listings...")
-            containers_processed, files_created = parser.generate_photo_listings(md_file.parent)
-            if files_created > 0:
-                print(f"✅ Created {files_created} photo listing(s) in photo-listings/")
-            else:
-                print("   No photos found (photo-listings/ not updated)")
-
-            # Parse photo registry if it exists
-            photo_registry_md = md_file.parent / "photo-registry.md"
-            if photo_registry_md.exists():
-                import json as json_module
-
-                from . import photo_registry
-
-                print("\n📷 Parsing photo registry...")
-                registry_data = photo_registry.parse_photo_registry(photo_registry_md)
-                registry_output = md_file.parent / "photo-registry.json"
-                registry_output.write_text(
-                    json_module.dumps(registry_data, indent=2, ensure_ascii=False),
-                    encoding="utf-8",
+                print(f"\n📤 Checking {len(eans)} EAN observation(s) ...")
+                reported, failed, skipped = parse_stages.push_ean_observations(
+                    eans, products, tingbok_url, tingbok_session, tingbok_cache
                 )
-                print(f"✅ Found {len(registry_data['photos'])} photos mapped to {len(registry_data['items'])} items")
-                print(f"   Saved to {registry_output}")
+                print(f"   Pushed {reported} observation(s), {failed} failed, {skipped} already up-to-date")
 
-            # Generate vocabulary.json for category browser
-            print("\n🏷️  Generating category vocabulary...")
-
-            # Single multiplexed session for all tingbok HTTP calls this run.
-            import niquests
-
-            tingbok_session = niquests.Session(multiplexed=True) if tingbok_url else None
-
-            # Client-side cache for EAN and category lookups.
-            _tingbok_cache = vocabulary.default_tingbok_cache_dir() if tingbok_url else None
-
-            # Which category sources exist, and what to call them, is tingbok's
-            # to say; this refreshes the local copy before the tree is built.
-            vocabulary.refresh_source_registry(tingbok_url, session=tingbok_session, cache_dir=_tingbok_cache)
-
-            # Collect all category labels used in this inventory (for batch resolve below).
-            inventory_labels: list[str] = list(
-                {
-                    cat
-                    for container in data.get("containers", [])
-                    for item in container.get("items", [])
-                    for cat in item.get("metadata", {}).get("categories", [])
-                }
+        category_mappings = None
+        if ean_category_labels:
+            category_mappings = parse_stages.enrich_ean_categories(
+                vocab, global_vocab, ean_category_labels, tingbok_url, tingbok_session, tingbok_cache, verbose
             )
 
-            # Also include wanted-items category labels so the resolve endpoint can
-            # express relationships between inventory items and desired categories
-            # (e.g. "olive-oil" broader "cooking-oil" when both are in the request).
-            wanted_labels: list[str] = []
-            if wanted_items:
-                wanted_path_for_labels = Path(wanted_items).resolve()
-                if wanted_path_for_labels.exists():
-                    from . import shopping_list as _sl_mod
+        if (
+            offline
+            and tingbok_url
+            and not parse_stages.has_tingbok_concepts(global_vocab)
+            and (directory / "vocabulary.json").exists()
+        ):
+            # Stubs only: the last online run's category tree is worth more
+            print(
+                "⚠️  Offline, and no tingbok categories without the tingbok package: "
+                "keeping the existing vocabulary.json"
+            )
+        else:
+            parse_stages.write_vocabulary(vocab, category_mappings, category_counts, directory)
 
-                    _wanted_sections = _sl_mod.parse_wanted_items(wanted_path_for_labels.read_text(encoding="utf-8"))
-                    wanted_labels = list({item.tag for section in _wanted_sections for item in section.items})
+        if wanted_items:
+            parse_stages.write_shopping_list(wanted_items, output, directory, include_dated, lang)
 
-            resolve_labels: list[str] = list({*inventory_labels, *wanted_labels})
-
-            # Load global vocabulary.
-            # Prefer the tailored batch-resolve endpoint (one round-trip, ancestors included).
-            # Fall back to the full vocabulary download when the endpoint is unavailable.
-            global_vocab: dict = {}
-            if tingbok_url and resolve_labels:
-                try:
-                    global_vocab = vocabulary.resolve_vocabulary_from_tingbok(
-                        resolve_labels, tingbok_url, lang=lang or "en", session=tingbok_session
-                    )
-                    tingbok_concepts = sum(1 for c in global_vocab.values() if c.source == "tingbok")
-                    print(f"   Resolved {len(resolve_labels)} label(s) → {len(global_vocab)} concepts from tingbok")
-                    if tingbok_concepts < len(global_vocab):
-                        print(f"   ({len(global_vocab) - tingbok_concepts} local stubs for unrecognised labels)")
-                except vocabulary.TingbokUnavailableError:
-                    # Fall back to full vocabulary download
-                    global_vocab = vocabulary.load_global_vocabulary(
-                        tingbok_url=tingbok_url,
-                        skip_cwd=True,
-                        session=tingbok_session,
-                    )
-                    if global_vocab:
-                        print(f"   Loaded {len(global_vocab)} concepts from global vocabulary (fallback)")
-            elif tingbok_url:
-                global_vocab = vocabulary.load_global_vocabulary(
-                    tingbok_url=tingbok_url,
-                    skip_cwd=True,
-                    session=tingbok_session,
-                )
-                if global_vocab:
-                    print(f"   Loaded {len(global_vocab)} concepts from global vocabulary")
-
-            # Load local vocabulary if present (highest priority - overrides global)
-            local_vocab_yaml = md_file.parent / "local-vocabulary.yaml"
-            local_vocab_json = md_file.parent / "local-vocabulary.json"
-            local_vocab = {}
-            if local_vocab_yaml.exists():
-                local_vocab = vocabulary.load_local_vocabulary(local_vocab_yaml)
-                print(f"   Loaded {len(local_vocab)} concepts from local-vocabulary.yaml")
-            elif local_vocab_json.exists():
-                local_vocab = vocabulary.load_local_vocabulary(local_vocab_json)
-                print(f"   Loaded {len(local_vocab)} concepts from local-vocabulary.json")
-
-            # Merge global and local (local overrides global)
-            local_vocab = vocabulary.merge_vocabularies(global_vocab, local_vocab)
-
-            # Build vocabulary from inventory categories
-            vocab = vocabulary.build_vocabulary_from_inventory(data, local_vocab=local_vocab, lang=lang or "en")
-            category_counts = vocabulary.count_items_per_category(data)
-
-            # EAN lookup: query tingbok for each item with an EAN barcode
-            ean_category_labels: list[str] = []
-            if tingbok_url:
-                eans_found = {
-                    item["metadata"]["ean"]: item
-                    for container in data["containers"]
-                    for item in container["items"]
-                    if item.get("metadata", {}).get("ean")
-                }
-                if eans_found:
-                    print(f"\n🔖 Looking up {len(eans_found)} EAN barcode(s) via tingbok...")
-                    ean_misses = 0
-                    for ean, item in eans_found.items():
-                        product = vocabulary.lookup_ean_via_tingbok(
-                            ean, tingbok_url, session=tingbok_session, cache_dir=_tingbok_cache
-                        )
-                        item["_product"] = product  # stash for observation-needed check below
-                        if product:
-                            name = product.get("name") or "(unknown name)"
-                            brand = product.get("brand") or ""
-                            cats = product.get("categories") or []
-                            desc = f"{brand} {name}".strip() if brand else name
-                            if cats:
-                                # Queue the most specific category for hierarchy resolution
-                                ean_category_labels.append(cats[-1])
-                                if verbose:
-                                    print(f"   EAN:{ean} → {desc} (category: {cats[-1]})")
-                            elif verbose:
-                                print(f"   EAN:{ean} → {desc} (no category)")
-                        else:
-                            ean_misses += 1
-                            if verbose:
-                                print(f"   EAN:{ean} → not found in tingbok")
-                    print(f"   {len(eans_found) - ean_misses} resolved, {ean_misses} not in tingbok")
-
-                    if no_push:
-                        print("\n📤 Skipping EAN observation push (--no-push)")
-                    else:
-                        # Report inventory observations back to tingbok for EANs that need it.
-                        # Skip EANs whose GET response already contains our observations
-                        # (meaning a previous run pushed successfully).
-                        print(f"\n📤 Checking {len(eans_found)} EAN observation(s) ...")
-                        reported = failed = skipped = 0
-                        for ean, item in eans_found.items():
-                            meta = item.get("metadata", {})
-                            cats: list[str] = meta.get("categories") or []
-                            name: str | None = item.get("name") or None
-                            quantity: str | None = None
-                            if not (meta.get("mass_inferred") or meta.get("volume_inferred")):
-                                quantity = meta.get("mass") or meta.get("volume") or None
-                            # An estimated price or amount is a guess, not an observation
-                            price_dict = (
-                                None if meta.get("price_inferred") else _parse_inventory_price(meta.get("price"))
-                            )
-                            prices = [price_dict] if price_dict else []
-                            product = item.get("_product")  # stashed during the GET loop above
-                            if not vocabulary.ean_observation_needed(product, cats, name, quantity, prices):
-                                skipped += 1
-                                continue
-                            ok = vocabulary.report_ean_to_tingbok(
-                                ean,
-                                cats,
-                                name,
-                                tingbok_url,
-                                session=tingbok_session,
-                                quantity=quantity,
-                                prices=prices,
-                                cache_dir=_tingbok_cache,
-                            )
-                            if ok is False:
-                                failed += 1
-                            elif ok:
-                                reported += 1
-                        print(f"   Pushed {reported} observation(s), {failed} failed, {skipped} already up-to-date")
-
-            # Enrich EAN-derived category labels not yet in vocab (via /api/lookup).
-            # Inventory categories were already resolved in the batch call above;
-            # only EAN-sourced labels that weren't in the inventory at parse time need this.
-            category_mappings = None
-            if tingbok_url and ean_category_labels:
-                to_enrich: list[str] = [
-                    label for label in ean_category_labels if label not in vocab or vocab[label].source == "inventory"
-                ]
-                if to_enrich:
-                    resolved, category_mappings = vocabulary.enrich_categories_via_lookup(
-                        to_enrich, tingbok_url, session=tingbok_session, cache_dir=_tingbok_cache, verbose=verbose
-                    )
-                    if resolved:
-                        vocab.update(resolved)
-                        for cid, c in global_vocab.items():
-                            existing = vocab.get(cid)
-                            if existing is not None and existing.source == "inventory":
-                                vocab[cid] = c
-                        print(f"   Enriched {len(resolved)} EAN-derived categories via tingbok lookup")
-
-            if vocab:
-                vocab_output = md_file.parent / "vocabulary.json"
-                vocabulary.save_vocabulary_json(vocab, vocab_output, category_mappings)
-                mode_info = " (hierarchy mode)" if category_mappings else ""
-                print(f"✅ Generated {vocab_output} with {len(vocab)} categories{mode_info}")
-                if category_mappings:
-                    # Show sample mappings
-                    sample = list(category_mappings.items())[:3]
-                    for label, paths in sample:
-                        print(f"   {label} → {paths[0] if paths else '?'}")
-                    if len(category_mappings) > 3:
-                        print(f"   ... and {len(category_mappings) - 3} more mappings")
-                elif category_counts:
-                    top_categories = sorted(category_counts.items(), key=lambda x: -x[1])[:5]
-                    print(f"   Top categories: {', '.join(f'{c}({n})' for c, n in top_categories)}")
-            else:
-                print("   No categories found in inventory")
-
-            # Generate shopping list if wanted-items file specified
-            if wanted_items:
-                wanted_path = Path(wanted_items).resolve()
-                if not wanted_path.exists():
-                    print(f"\n⚠️  wanted-items file not found: {wanted_path}")
-                else:
-                    output_shopping = md_file.parent / "shopping-list.md"
-                    result = shopping_list.generate_shopping_list(
-                        wanted_path, output, include_dated=include_dated, lang=lang or "en"
-                    )
-                    output_shopping.write_text(result, encoding="utf-8")
-                    dated_note = " (including dated files)" if include_dated else ""
-                    print(f"\n🛒 Generated {output_shopping}{dated_note}")
-
-            search_html = md_file.parent / "search.html"
-            print("\n📱 To view the searchable inventory, open search.html in your browser:")
-            print(f"   xdg-open {search_html}")
+        search_html = directory / "search.html"
+        print("\n📱 To view the searchable inventory, open search.html in your browser:")
+        print(f"   xdg-open {search_html}")
 
         return 0
 
@@ -1024,6 +799,13 @@ Examples:
         help="Skip pushing EAN observations back to tingbok (parse and look up only)",
     )
     parse_parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="No network at all: tingbok answers only from the local cache (and, for categories, an installed "
+        "tingbok package), nothing is pushed. Without that package an existing vocabulary.json is kept. "
+        "Implies --no-push",
+    )
+    parse_parser.add_argument(
         "--verbose",
         "-v",
         action="store_true",
@@ -1492,6 +1274,7 @@ Examples:
             lang=config.lang,
             tingbok_url=config.tingbok_url,
             no_push=getattr(args, "no_push", False),
+            offline=getattr(args, "offline", False),
             verbose=getattr(args, "verbose", False),
             sections=config.get("sections", {}),
         )

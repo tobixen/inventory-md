@@ -167,6 +167,9 @@ tingbok:
 # Parse inventory (categories enriched via tingbok when tingbok.url is configured)
 inventory-md parse inventory.md
 
+# No network at all: tingbok only from the local cache, nothing pushed
+inventory-md parse --offline
+
 # Auto-detect files and use config
 inventory-md parse --auto
 

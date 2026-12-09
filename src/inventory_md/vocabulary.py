@@ -40,7 +40,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from inventory_md import sources, tingbok_embedded
 
@@ -90,10 +90,16 @@ _LOOKUP_CACHE_TTL_DAYS = 60
 _EAN_NEGATIVE_CACHE_TTL_DAYS = 7
 
 
-def _cache_read(path: Path, ttl_days: int) -> dict | None:
-    """Read a JSON cache entry; return None if missing or expired."""
+def _cache_read(path: Path, ttl_days: int, ignore_ttl: bool = False) -> dict | None:
+    """Read a JSON cache entry; return None if missing or expired.
+
+    With *ignore_ttl* an entry of any age is returned: offline, an old answer
+    beats none, and there is no fresher one to be had.
+    """
     try:
         entry = json.loads(path.read_text(encoding="utf-8"))
+        if ignore_ttl:
+            return entry
         cached_at = datetime.fromisoformat(entry["cached_at"])
         age = datetime.now(timezone.utc) - cached_at.astimezone(timezone.utc)
         if age.days < ttl_days:
@@ -112,6 +118,37 @@ def _cache_write(path: Path, **fields: Any) -> None:
 
 class TingbokUnavailableError(RuntimeError):
     """Raised when the tingbok service cannot be reached or returns an error."""
+
+
+class NetworkDisabledError(ConnectionError):
+    """Raised by :class:`OfflineSession` in place of making a request."""
+
+
+class OfflineSession:
+    """A stand-in for ``niquests.Session`` that refuses every request.
+
+    Every tingbok helper in this module takes a ``session=`` and falls back on
+    its client-side cache, the in-process tingbok, or nothing, when a request
+    fails.  Handing them this session makes each request fail at once, before
+    any name lookup or connection, so a caller gets exactly that fallback
+    behaviour with no network traffic and no timeouts.  It is how
+    ``inventory-md parse --offline`` works.
+    """
+
+    def request(self, method: str, url: str, *args: Any, **kwargs: Any) -> NoReturn:
+        raise NetworkDisabledError(f"offline: not sending {method} {url}")
+
+    def get(self, url: str, *args: Any, **kwargs: Any) -> NoReturn:
+        self.request("GET", url)
+
+    def post(self, url: str, *args: Any, **kwargs: Any) -> NoReturn:
+        self.request("POST", url)
+
+    def put(self, url: str, *args: Any, **kwargs: Any) -> NoReturn:
+        self.request("PUT", url)
+
+    def close(self) -> None:
+        pass
 
 
 def default_tingbok_cache_dir() -> Path:
@@ -218,7 +255,7 @@ def load_global_vocabulary(
     Args:
         tingbok_url: URL of a running tingbok service. If provided, the
             vocabulary is fetched from tingbok. If unreachable, no
-            tingbok-level concepts are loaded.
+            tingbok-level concepts are loaded; the local files still are.
         skip_cwd: If True, skip vocabulary files found in the current working
             directory (useful when local vocab is loaded separately).
 
@@ -230,7 +267,11 @@ def load_global_vocabulary(
     # Fetch the tingbok vocabulary (lowest priority)
     if tingbok_url:
         refresh_source_registry(tingbok_url, session=session)
-        tingbok_vocab = fetch_vocabulary_from_tingbok(tingbok_url, session=session)
+        try:
+            tingbok_vocab = fetch_vocabulary_from_tingbok(tingbok_url, session=session)
+        except TingbokUnavailableError as e:
+            logger.warning("%s; using the local vocabulary files only", e)
+            tingbok_vocab = {}
         if tingbok_vocab:
             logger.info("Loaded %d concepts from tingbok (%s)", len(tingbok_vocab), tingbok_url)
             merged.update(tingbok_vocab)
@@ -1496,7 +1537,7 @@ def enrich_categories_via_lookup(
         if cache_dir is not None:
             cache_key = re.sub(r"[^\w.-]", "_", query_label)
             cache_path = cache_dir / f"lookup_{cache_key}.json"
-            entry = _cache_read(cache_path, _LOOKUP_CACHE_TTL_DAYS)
+            entry = _cache_read(cache_path, _LOOKUP_CACHE_TTL_DAYS, ignore_ttl=isinstance(session, OfflineSession))
             if entry is not None:
                 data = entry.get("data")
                 say("(cached)", end=" ", flush=True)
@@ -1561,6 +1602,9 @@ def lookup_ean_via_tingbok(
     response dict (compatible with ``tingbok.models.ProductResponse``) or
     ``None`` on 404 or network failure.
 
+    With an :class:`OfflineSession` the cache is the only source, and its
+    entries are used whatever their age.
+
     When *cache_dir* is provided, successful responses are cached for
     :data:`_EAN_CACHE_TTL_DAYS` days (a cached 404 for the shorter
     :data:`_EAN_NEGATIVE_CACHE_TTL_DAYS`) so repeat runs avoid unnecessary network
@@ -1579,15 +1623,17 @@ def lookup_ean_via_tingbok(
     """
     import niquests
 
+    offline = isinstance(session, OfflineSession)
     if cache_dir is not None:
         cache_path = cache_dir / f"{ean}.json"
-        entry = _cache_read(cache_path, _EAN_CACHE_TTL_DAYS)
+        # Offline, an entry of any age is the best answer there is
+        entry = _cache_read(cache_path, _EAN_CACHE_TTL_DAYS, ignore_ttl=offline)
         if entry is not None:
             data = entry.get("data")  # None means 404 was cached
             # A cached absence expires sooner than a cached product; re-read it
             # against the shorter window and fall through to the network if the
             # only thing the cache knows is that tingbok did not know.
-            if data is not None or _cache_read(cache_path, _EAN_NEGATIVE_CACHE_TTL_DAYS) is not None:
+            if offline or data is not None or _cache_read(cache_path, _EAN_NEGATIVE_CACHE_TTL_DAYS) is not None:
                 return data
 
     getter = session.get if session is not None else niquests.get

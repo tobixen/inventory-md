@@ -1786,18 +1786,22 @@ class TestLoadGlobalVocabularyTingbok:
         assert "food" in result
         assert result["food"].source == "tingbok"
 
-    def test_raises_when_tingbok_fails(self):
-        """TingbokUnavailableError from fetch propagates out of load_global_vocabulary."""
+    def test_tingbok_failure_still_merges_local_files(self, tmp_path):
+        """An unreachable tingbok leaves out its concepts, not the /etc and ~/.config files."""
+        vocab_file = tmp_path / "vocabulary.yaml"
+        vocab_file.write_text("concepts:\n  food:\n    prefLabel: 'Food'\n")
         with (
             patch.object(
                 vocabulary,
                 "fetch_vocabulary_from_tingbok",
                 side_effect=vocabulary.TingbokUnavailableError("tingbok down"),
             ),
-            patch.object(vocabulary, "find_vocabulary_files", return_value=[]),
+            patch.object(vocabulary, "find_vocabulary_files", return_value=[vocab_file]),
         ):
-            with pytest.raises(vocabulary.TingbokUnavailableError):
-                vocabulary.load_global_vocabulary(tingbok_url="https://tingbok.plann.no")
+            result = vocabulary.load_global_vocabulary(tingbok_url="https://tingbok.invalid")
+
+        assert list(result) == ["food"]
+        assert result["food"].source == "local"
 
     def test_skip_cwd_excludes_cwd_files(self, tmp_path, monkeypatch):
         """skip_cwd=True does not load vocabulary files found in cwd."""

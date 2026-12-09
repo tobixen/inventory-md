@@ -149,20 +149,24 @@ The tests it lacked in May exist now (`tests/test_sync_eans_to_inventory.py`),
 and the June round removed its duplicated barcode plumbing and section-scanning,
 so what is left is genuinely just the move.
 
-### `parse` does much more than parse
+### ~~`parse` does much more than parse~~ — done 2026-12-10
 
-`parse_command` (`cli.py:175`) parses, thumbnails, generates listings, fetches
-vocabulary, looks up EANs, pushes observations to tingbok and generates the
-shopping list — about 300 lines. A command named `parse` writing to a network
-service is surprising.
+Split into stages in `inventory_md/parse_stages.py`, each testable on its own;
+`parse_command` only runs them in order. `parse --offline` sends nothing over
+the network: every tingbok call gets a session that refuses each request
+before any name lookup, so the cache, the in-process tingbok and the local
+stubs answer, and nothing is pushed. A test blocks the socket layer and
+asserts no connection is attempted. On a copy of a real inventory (1989 items,
+325 EANs) an offline parse took 5 seconds.
 
-The June review added `--no-push` and fixed the leaked `niquests.Session`, but
-explicitly left the rest: split the function into testable stages, and add an
-`--offline` mode that means it.
+Offline, the category hierarchy comes only from an installed `tingbok`
+package; without it `parse --offline` keeps the existing `vocabulary.json`.
 
-The network work is also what makes it slow: on 2026-10-04, over the boat's
-mobile link, the closing `parse` of a shopping run resolved 625 category labels
-and 292 EANs against tingbok and took more than ten minutes.
+### Cache the category resolve per concept
+
+So `parse --offline` gets a category hierarchy without the `tingbok` package:
+cache the `POST /api/vocabulary/resolve` answer per concept, like the EAN and
+lookup caches, and resolve offline from that cache.
 
 ### ~~Read commands disagree on where the inventory is~~ — done 2026-12-08
 
