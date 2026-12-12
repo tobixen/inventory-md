@@ -19,11 +19,11 @@ TINGBOK = "https://tingbok.invalid"
 @pytest.fixture
 def no_network(monkeypatch):
     """Record (and refuse) every attempt to resolve a host or open a connection."""
-    attempts: list[tuple] = []
+    attempts: list[tuple[str, tuple, dict]] = []
 
     def refuser(name: str):
         def refuse(*args, **kwargs):
-            attempts.append((name, *args))
+            attempts.append((name, args, kwargs))
             raise OSError("network access in a test that promised none")
 
         return refuse
@@ -281,7 +281,11 @@ class TestParseOffline:
         assert result == 0
         assert (md.parent / "vocabulary.json").exists()
         # Online really means online: the guard saw the name lookup and refused it
-        assert any(name == "getaddrinfo" and args and "tingbok.invalid" in str(args[0]) for name, *args in no_network)
+        # (the HTTP library may pass the host by position or by keyword)
+        looked_up = [
+            kwargs.get("host", args[0] if args else None) for name, args, kwargs in no_network if name == "getaddrinfo"
+        ]
+        assert "tingbok.invalid" in looked_up
 
     def test_offline_without_tingbok_vocabulary_keeps_vocabulary_json(
         self, tmp_path, monkeypatch, home, no_network, capsys
