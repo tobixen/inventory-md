@@ -375,14 +375,14 @@ def add_item(
     if is_food:
         # Same reading as the parser, so add and check_quality agree on what an amount is
         readable = False
-        for field, value, unit in (("mass", mass, "g"), ("volume", volume, "l")):
+        for key, value, unit in (("mass", mass, "g"), ("volume", volume, "l")):
             if not value:
                 continue
             amount, got = parse_amount(split_est(value)[0])
             if amount is not None and got == unit:
                 readable = True
             else:
-                result.warnings.append(f"cannot read {field}:{value} (use e.g. 500g, 1.2kg, 400ml, or TOTAL/COUNT)")
+                result.warnings.append(f"cannot read {key}:{value} (use e.g. 500g, 1.2kg, 400ml, or TOTAL/COUNT)")
         if not readable and not mass and not volume:
             result.warnings.append(
                 f"food item '{category}' has no mass or volume; mass/volume targets in wanted-items will count it as zero"
