@@ -1243,7 +1243,12 @@ Examples:
         # argparse drops a bare --, and the note would become part of the name
         at = argv.index("--")
         argv[at:] = [f"--note={' '.join(argv[at + 1 :])}"]
-    args = parser_cli.parse_args(argv)
+    args, rest = parser_cli.parse_known_args(argv)
+    if rest and args.command == "add" and not any(word.startswith("-") for word in rest):
+        # before Python 3.12, argparse leaves over a name that comes after the options
+        args.name = [*args.name, *rest]
+    elif rest:
+        parser_cli.error(f"unrecognized arguments: {' '.join(rest)}")
 
     # -d DIR: the inventory directory's own config takes the place of the cwd's
     if getattr(args, "directory_option", False) and args.directory is not None:

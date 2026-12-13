@@ -1614,3 +1614,37 @@ def test_add_keeps_the_note_apart(tmp_path, words) -> None:
 
     assert rc == 0
     assert "ID:r1 Seastar 12 mm -- for the sheets\n" in md.read_text()
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        ["--category", "rope", "Whole milk"],
+        ["--category", "rope", "Whole", "--est", "milk"],
+    ],
+)
+def test_add_takes_the_name_after_the_options(tmp_path, words) -> None:
+    """The documented `add BOX --category X "Name"` failed before Python 3.12."""
+    from unittest.mock import patch
+
+    from inventory_md import cli
+
+    md = tmp_path / "inventory.md"
+    md.write_text("## ID:Box1 T\n\n* ID:a Thing\n")
+
+    with patch("inventory_md.additem.category_qa", return_value=([], False)):
+        rc = cli.main(["add", "Box1", "--file", str(md), "--id", "m1", "--no-bb-check", *words])
+
+    assert rc == 0
+    assert "ID:m1 Whole milk" in md.read_text()
+
+
+@pytest.mark.parametrize(
+    "argv", [["add", "Box1", "--category", "rope", "--nope"], ["lookup", "--match", "x", "stray", "more"]]
+)
+def test_unknown_arguments_are_still_refused(argv, capsys) -> None:
+    from inventory_md import cli
+
+    with pytest.raises(SystemExit):
+        cli.main(argv)
+    assert "unrecognized arguments" in capsys.readouterr().err
