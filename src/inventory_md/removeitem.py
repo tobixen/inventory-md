@@ -45,7 +45,7 @@ _ID_TOKEN_RE = re.compile(r"(?:^|\s)ID:(\S+)")
 
 
 def _qty(line: str) -> float | str | None:
-    return _parser.extract_metadata(line.lstrip()[2:])["metadata"].get("qty")
+    return _parser.extract_metadata(_parser.split_note(line.lstrip()[2:])[0])["metadata"].get("qty")
 
 
 def remove_item(
@@ -87,7 +87,7 @@ def remove_item(
     result.removed = lines[start:end]
     result.from_container = _moveitem.container_of_line(lines, start)
 
-    nested = [m.group(1) for line in lines[start + 1 : end] if (m := _ID_TOKEN_RE.search(line))]
+    nested = [m.group(1) for line in lines[start + 1 : end] if (m := _ID_TOKEN_RE.search(_parser.split_note(line)[0]))]
     if nested:
         result.errors.append(
             f"item ID:{item_id} contains other items ({', '.join(nested)}) — move or remove those first"

@@ -400,9 +400,9 @@ def push_ean_observations(
 ) -> tuple[int, int, int]:
     """PUT what each EAN's inventory line can add to tingbok.
 
-    The line's name and quantity only fill gaps.  Its text carries notes (where
-    an item was moved, why it was bought) and its amount may be what is left of
-    an opened pack, so neither may overwrite what tingbok has.
+    The line's name and quantity only fill gaps.  The name may be worse than
+    tingbok's, and the amount what is left of an opened pack, so neither may
+    overwrite what tingbok has.  The note after `` -- `` is never sent.
 
     Returns the number pushed, failed and skipped as already up to date.
     """

@@ -91,7 +91,7 @@ def format_inventory_line(ean: str, product: dict | None) -> str:
         desc = " ".join(parts)
         return f"* tag:food EAN:{ean} {desc}"
     else:
-        return f"* tag:TODO EAN:{ean} (unknown product - identify from photo)"
+        return f"* tag:TODO EAN:{ean} -- unknown product, identify from photo"
 
 
 def main():

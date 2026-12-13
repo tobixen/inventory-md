@@ -369,3 +369,44 @@ def test_edit_item_keeps_the_rest_of_the_file_intact(md_path: Path):
     assert len(after.splitlines()) == len(before.splitlines())
     changed = [(a, b) for a, b in zip(before.splitlines(), after.splitlines(), strict=True) if a != b]
     assert len(changed) == 1
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    [
+        ({"name": "New"}, "* ID:x qty:1 New -- my note"),
+        ({"name": "New -- other"}, "* ID:x qty:1 New -- other"),
+        ({"name": ""}, "* ID:x qty:1 -- my note"),
+        ({"note": "other"}, "* ID:x qty:1 Old name -- other"),
+        ({"note": ""}, "* ID:x qty:1 Old name"),
+        ({"name": "New", "note": ""}, "* ID:x qty:1 New"),
+    ],
+)
+def test_name_and_note_are_edited_apart(kwargs, expected) -> None:
+    assert edititem.rewrite_item_line("* ID:x qty:1 Old name -- my note", {}, **kwargs) == expected
+
+
+def test_a_note_is_added_to_a_line_without_one() -> None:
+    line = edititem.rewrite_item_line("* ID:x Old name qty:1", {}, note="spare")
+
+    assert line == "* ID:x qty:1 Old name -- spare"
+
+
+def test_fields_in_a_note_are_left_alone(md_path: Path) -> None:
+    text = md_path.read_text()
+    md_path.write_text(text.rstrip("\n") + "\n* category:rope ID:rp Rope -- not ID:rice-1 EAN:99\n")
+
+    assert edititem.rewrite_item_line("* ID:x Rope -- was EAN:99", {"ean": "11"}) == "* ID:x EAN:11 Rope -- was EAN:99"
+    assert edititem.field_value("* ID:x Rope -- was EAN:99", "ean") is None
+    assert edititem.edit_item(md_path, item_id="rice-1", ean="1234567890128").errors == []
+
+
+def test_name_and_note_of_a_wrapped_bullet_are_refused(tmp_path) -> None:
+    md = tmp_path / "inventory.md"
+    md.write_text("## ID:Box1 T\n\n* ID:w qty:1 Rope of some\n  length -- secret\n")
+
+    result = edititem.edit_item(md, item_id="w", note="")
+
+    assert any("more than one line" in e for e in result.errors)
+    assert "secret" in md.read_text()
+    assert edititem.edit_item(md, item_id="w", qty="2", check_bb=False).written

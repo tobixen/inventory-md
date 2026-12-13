@@ -2973,6 +2973,7 @@
                     }
                     return (
                         item.name?.toLowerCase().includes(searchLower) ||
+                        item.note?.toLowerCase().includes(searchLower) ||
                         item.id?.toLowerCase().includes(searchLower) ||
                         item.parent?.toLowerCase().includes(searchLower)
                     );
@@ -3191,6 +3192,9 @@
                                                 }
                                             }
                                             html += `<span class="item-name">${highlightText(item.name, searchTerm)}</span>`;
+                                            if (item.note) {
+                                                html += ` <span class="item-note">— ${highlightText(item.note, searchTerm)}</span>`;
+                                            }
                                             if (item.parent) {
                                                 html += ` <span class="item-parent">↑ ${item.parent}</span>`;
                                             }

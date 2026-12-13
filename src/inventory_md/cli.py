@@ -929,7 +929,8 @@ Examples:
         """,
     )
     add_parser.add_argument("container_id", help="Container ID to add the item to (e.g. food1, A2)")
-    add_parser.add_argument("name", nargs="*", help="Human-readable description (rest of the line)")
+    add_parser.add_argument("name", nargs="*", help="Product name (rest of the line); words after a -- are a note")
+    add_parser.add_argument("--note", help="Note on your own copy; stays in the inventory, after ` -- `")
     add_parser.add_argument(
         "--category", "-c", required=True, help="Category, e.g. milk or food/dairy/milk (comma-separated for several)"
     )
@@ -974,7 +975,8 @@ Examples:
     )
     edit_parser.add_argument("item_id", help="ID of the item to edit (e.g. milk-2026-07-21)")
     edit_parser.add_argument("--category", "-c", help="Replace the category (comma-separated for several)")
-    edit_parser.add_argument("--name", help="Replace the human-readable description")
+    edit_parser.add_argument("--name", help="Replace the product name; a note after ` -- ` stays")
+    edit_parser.add_argument("--note", help="Replace the note after ` -- ` (empty string removes it)")
     edit_parser.add_argument("--ean", help="Product barcode (empty string removes it)")
     edit_parser.add_argument("--isbn", help="ISBN (empty string removes it)")
     edit_parser.add_argument("--bb", help="Best-before date: YYYY, YYYY-MM or YYYY-MM-DD (empty string removes it)")
@@ -1236,6 +1238,11 @@ Examples:
     # Enable shell tab completion
     argcomplete.autocomplete(parser_cli)
 
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["add"] and "--" in argv:
+        # argparse drops a bare --, and the note would become part of the name
+        at = argv.index("--")
+        argv[at:] = [f"--note={' '.join(argv[at + 1 :])}"]
     args = parser_cli.parse_args(argv)
 
     # -d DIR: the inventory directory's own config takes the place of the cwd's
@@ -1391,6 +1398,7 @@ def add_item_command(args, config: Config) -> int:
         value=args.value,
         tags=args.tags,
         name=name,
+        note=args.note,
         check_bb=not args.no_bb_check,
         strict=args.strict,
         lang=config.lang or "en",
@@ -1438,6 +1446,7 @@ def edit_item_command(args, config: Config) -> int:
         value=args.value,
         tags=args.tags,
         name=args.name,
+        note=args.note,
         check_bb=not args.no_bb_check,
         strict=args.strict,
         lang=config.lang or "en",

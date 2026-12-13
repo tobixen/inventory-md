@@ -163,8 +163,10 @@ def check_todo_items(data: dict) -> list:
         for item in container.get("items", []):
             tags = item.get("metadata", {}).get("tags", [])
             if "TODO" in tags:
-                name = item.get("name") or item.get("raw_text", "")
-                issues.append(f"TODO item in {container['id']}: {name[:50]}")
+                name = item.get("name") or ("" if item.get("note") else item.get("raw_text", ""))
+                if item.get("note"):
+                    name = f"{name} -- {item['note']}".strip()
+                issues.append(f"TODO item in {container['id']}: {name[:100]}")
     return issues
 
 

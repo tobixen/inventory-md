@@ -99,20 +99,23 @@ def _tokenize(body: str) -> list[_Token]:
 
     Follows :func:`parser.extract_metadata`: only known metadata keys count, and
     only ``category``/``tag`` repeat — a later ``ID:``/``EAN:``/… token is part of
-    the description (a device id quoted in a name) and stays free text.
+    the description (a device id quoted in a name) and stays free text, as does
+    all of a note (see :func:`parser.split_note`).
     """
+    note = _parser._NOTE_RE.search(body)
+    note_at = note.start() if note else len(body)
     tokens: list[_Token] = []
     seen: set[str] = set()
     for m in re.finditer(r"\S+", body):
         text = m.group()
         fm = _FIELD_TOKEN_RE.fullmatch(text)
-        key = fm.group(1).lower() if fm else None
+        key = fm.group(1).lower() if fm and m.start() < note_at else None
         if key is not None and (key not in _parser._KNOWN_METADATA_KEYS or (key not in _REPEATABLE and key in seen)):
             key = None
         if key is not None and key not in _REPEATABLE:
             seen.add(key)
         placeholder = None
-        if key is None and text.endswith(":"):
+        if key is None and m.start() < note_at and text.endswith(":"):
             bare = text[:-1].lower()
             if bare in _CANONICAL_SPELLING and text[:-1] == _CANONICAL_SPELLING[bare]:
                 placeholder = bare
@@ -159,12 +162,15 @@ def rewrite_item_line(
     *,
     tags: list[str] | None = None,
     name: str | None = None,
+    note: str | None = None,
 ) -> str:
     """Return ``line`` with the requested field changes applied.
 
     ``changes`` maps a lowercase field key to its new value, or to ``None`` to
     remove the field.  ``tags`` (when not ``None``) replaces the line's whole set
-    of ``tag:`` fields; ``name`` (when not ``None``) replaces its free text.
+    of ``tag:`` fields; ``name`` and ``note`` (when not ``None``)
+    replace the free text before and after its `` -- ``; a ``name`` holding one
+    sets both.
     Untouched parts of the line — including their spacing — are preserved
     verbatim.
     """
@@ -213,11 +219,14 @@ def rewrite_item_line(
             text = " ".join(f"tag:{t}" for t in tags)
             edits.append((at, at, f" {text}" if at > 0 else f"{text} "))
 
-    if name is not None:
-        for token in [t for t in tokens if t.key is None and t.start not in filled]:
-            edits.append(_delete(token))
-        if name.strip():
-            edits.append((len(body), len(body), f" {name.strip()}"))
+    if name is not None or note is not None:
+        free = [t for t in tokens if t.key is None and t.start not in filled]
+        old_name, old_note = _parser.split_note(" ".join(body[t.start : t.end] for t in free))
+        new_name, new_note = _parser.split_note(name) if name is not None else (old_name, old_note)
+        new_note = note.strip() if note is not None else new_note or old_note
+        edits.extend(_delete(token) for token in free)
+        if text := _parser.join_note(new_name, new_note):
+            edits.append((len(body), len(body), f" {text}"))
 
     # Apply right to left so earlier offsets stay valid.  At equal starts the
     # wider span (a deletion) goes first, then the insertion fills its place.
@@ -243,6 +252,7 @@ def edit_item(
     value: str | None = None,
     tags: list[str] | None = None,
     name: str | None = None,
+    note: str | None = None,
     check_bb: bool = True,
     strict: bool = False,
     lang: str | None = None,
@@ -331,15 +341,21 @@ def edit_item(
         bb_value = split_est(current)[0]
         changes["bb"] = f"{bb_value}:EST" if bb_est else bb_value
 
-    if not changes and tags is None and name is None:
+    if not changes and tags is None and name is None and note is None:
         result.errors.append("nothing to change — pass at least one field to edit")
         return result
 
-    new_line = rewrite_item_line(line, changes, tags=tags, name=name)
+    if (name is not None or note is not None) and _moveitem.has_continuation(lines, index):
+        result.errors.append(
+            f"the text of item ID:{item_id} runs over more than one line; edit its name or note by hand"
+        )
+        return result
+
+    new_line = rewrite_item_line(line, changes, tags=tags, name=name, note=note)
     result.after = new_line
 
     # QA on the result, reading it back the way the parser will.
-    parsed = _parser.extract_metadata(_split_bullet(new_line)[1])
+    parsed = _parser.extract_metadata(_parser.split_note(_split_bullet(new_line)[1])[0])
     metadata = parsed["metadata"]
     if metadata.get("id") != item_id:
         result.errors.append(f"edit would change or lose the item ID (got {metadata.get('id')!r})")

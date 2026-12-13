@@ -293,6 +293,25 @@ def extract_metadata(text: str) -> dict[str, Any]:
     return {"metadata": metadata, "name": remaining}
 
 
+_NOTE_RE = re.compile(r"(?:^|\s+)--(?:\s+|$)")
+
+
+def split_note(text: str) -> tuple[str, str]:
+    """Split an item's text at the first standalone ``--`` into ``(name, note)``.
+
+    The name is the product's, true of any copy of it, and may be published in
+    tingbok; the note is about the copy at hand and stays in the inventory.  It
+    is plain text: fields are read only from the part before the ``--``.
+    """
+    m = _NOTE_RE.search(text)
+    return (text[: m.start()].strip(), text[m.end() :].strip()) if m else (text.strip(), "")
+
+
+def join_note(name: str, note: str | None) -> str:
+    """The inverse of :func:`split_note`, as an item is written and shown."""
+    return f"{name} -- {note}".strip() if note else name
+
+
 def parse_inventory(md_file: Path, config: dict[str, Any] | None = None) -> dict[str, Any]:
     """
     Parse the markdown inventory file into structured data using markdown-it-py.
@@ -350,7 +369,8 @@ def parse_inventory(md_file: Path, config: dict[str, Any] | None = None) -> dict
             level as ``indented``.
             """
             item_text = list_item["text"]
-            item_parsed = extract_metadata(item_text)
+            item_body, note = split_note(item_text)
+            item_parsed = extract_metadata(item_body)
 
             # Track parent inference for items with IDs
             if item_parsed["metadata"].get("id"):
@@ -361,6 +381,7 @@ def parse_inventory(md_file: Path, config: dict[str, Any] | None = None) -> dict
                     "id": item_parsed["metadata"].get("id"),
                     "parent": item_parsed["metadata"].get("parent"),
                     "name": item_parsed["name"],
+                    **({"note": note} if note else {}),
                     "raw_text": item_text,
                     "metadata": item_parsed["metadata"],
                     "indented": indented,

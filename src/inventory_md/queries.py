@@ -18,7 +18,7 @@ from typing import Any
 
 from . import barcodes, vocabulary
 from .amounts import split_est
-from .parser import normalize_bb_date
+from .parser import join_note, normalize_bb_date
 
 
 def iter_items(data: dict) -> Iterator[tuple[dict, str, str, str]]:
@@ -100,6 +100,11 @@ def _is_food(categories: list[str], concepts: dict[str, vocabulary.Concept], lan
     return _category_matches(categories, "food", concepts, lang)
 
 
+def item_text(item: dict[str, Any]) -> str:
+    """An item's name with its note, as a reader wants both."""
+    return join_note(item.get("name") or "", item.get("note"))
+
+
 def find_expiring_items(
     inventory_path: Path,
     food_only: bool = False,
@@ -141,7 +146,7 @@ def find_expiring_items(
         items.append(
             {
                 "id": item.get("id") or (item.get("name") or "unknown")[:20],
-                "name": item.get("name", ""),
+                "name": item_text(item),
                 "container": container_id,
                 "parent": parent_id,
                 "location": location,
@@ -170,7 +175,7 @@ def lookup_items(inventory_path: Path, ids: list[str], matches: list[str]) -> li
     results: list[dict[str, Any]] = []
     for item, _container_id, _parent_id, location in iter_items(data):
         item_id = item.get("id") or ""
-        name = item.get("name", "") or ""
+        name = item_text(item)
         hay = f"{item_id} {name}".lower()
         if item_id in id_set or any(n in hay for n in needles):
             results.append(
@@ -212,7 +217,7 @@ def find_by_ean(inventory_path: Path, ean: str) -> list[dict[str, Any]]:
         )
         if stored is None:
             continue
-        name = item.get("name", "") or ""
+        name = item_text(item)
         results.append(
             {
                 "id": item.get("id") or name[:20],
@@ -246,7 +251,7 @@ def container_items(
     results: list[dict[str, Any]] = []
     for item, c_id, parent_id, location in iter_items(data):
         if c_id == container_id or (include_children and parent_id == container_id):
-            name = item.get("name", "") or ""
+            name = item_text(item)
             results.append(
                 {
                     "id": item.get("id") or name[:20],

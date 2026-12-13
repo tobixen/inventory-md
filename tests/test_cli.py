@@ -1590,3 +1590,27 @@ class TestInventoryLocation:
         (inv / "inventory-md.yaml").write_text("sections:\n  intro: Preface\n", encoding="utf-8")
         assert cli.main(["parse", "--no-push", "-d", str(inv)]) == 0
         assert "## About\n" in (inv / "inventory.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        ["Seastar 12 mm -- for the sheets"],
+        ["Seastar", "12", "mm", "--", "for", "the", "sheets"],
+        ["Seastar 12 mm", "--note", "for the sheets"],
+    ],
+)
+def test_add_keeps_the_note_apart(tmp_path, words) -> None:
+    """argparse swallows a bare --, which would make the note part of the name."""
+    from unittest.mock import patch
+
+    from inventory_md import cli
+
+    md = tmp_path / "inventory.md"
+    md.write_text("## ID:Box1 T\n\n* ID:a Thing\n")
+
+    with patch("inventory_md.additem.category_qa", return_value=([], False)):
+        rc = cli.main(["add", "Box1", "--file", str(md), "--category", "rope", "--id", "r1", *words])
+
+    assert rc == 0
+    assert "ID:r1 Seastar 12 mm -- for the sheets\n" in md.read_text()

@@ -479,3 +479,14 @@ class TestFindByEanReviewFixes:
         path = tmp_path / "inventory.json"
         path.write_text(json.dumps({"items": []}), encoding="utf-8")
         assert queries.find_by_ean(path, "5941132002140") == []
+
+
+def test_lookup_finds_and_shows_the_note(tmp_path) -> None:
+    item = {"id": "r1", "name": "Seastar 12 mm", "note": "for the genoa sheets", "metadata": {"ean": "1"}}
+    path = tmp_path / "inventory.json"
+    path.write_text(json.dumps({"containers": [{"id": "Box1", "items": [item], "metadata": {}}]}))
+
+    found = queries.lookup_items(path, [], ["genoa"])
+
+    assert [r["name"] for r in found] == ["Seastar 12 mm -- for the genoa sheets"]
+    assert queries.find_by_ean(path, "1")[0]["name"] == "Seastar 12 mm -- for the genoa sheets"

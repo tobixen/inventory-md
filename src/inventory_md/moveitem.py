@@ -48,6 +48,12 @@ def _indent(line: str) -> int:
     return len(line) - len(line.lstrip())
 
 
+def has_continuation(lines: list[str], index: int) -> bool:
+    """Whether the text of the bullet at ``index`` goes on in the next line."""
+    nxt = lines[index + 1] if index + 1 < len(lines) else ""
+    return bool(nxt.strip()) and not _is_bullet(nxt) and not nxt.startswith("#")
+
+
 def find_item_blocks(lines: list[str], item_id: str) -> list[tuple[int, int]]:
     """Return ``(start, end)`` line indices for every item bullet ``ID:item_id``.
 
@@ -62,7 +68,7 @@ def find_item_blocks(lines: list[str], item_id: str) -> list[tuple[int, int]]:
     token = re.compile(r"(?:^|\s)ID:" + re.escape(item_id) + r"(?=\s|$)")
     blocks: list[tuple[int, int]] = []
     for i, line in enumerate(lines):
-        if not _is_bullet(line) or not token.search(line):
+        if not _is_bullet(line) or not token.search(_parser.split_note(line)[0]):
             continue
         indent = _indent(line)
         end = i + 1

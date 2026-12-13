@@ -1062,9 +1062,9 @@ def format_for_inventory(barcode: dict, product: dict | None) -> str:
     else:
         # Check if it's an ISBN
         if is_isbn(code):
-            line = f"* tag:book ISBN:{normalize_isbn(code)} (unknown book)"
+            line = f"* tag:book ISBN:{normalize_isbn(code)} -- unknown book"
         else:
-            line = f"* EAN:{code} (unknown product, type: {barcode_type})"
+            line = f"* EAN:{code} -- unknown product, type: {barcode_type}"
 
     discarded = barcode.get("discarded")
     if discarded:
@@ -1081,14 +1081,14 @@ def format_flagged(result: dict) -> str:
     """
     if result.get("type") == "NO_DECODE":
         return (
-            "* tag:TODO (barcode-like pattern detected, but nothing decoded)\n"
+            "* tag:TODO -- barcode-like pattern detected, but nothing decoded\n"
             "    # The code may be torn, occluded, blurred, or missing the quiet\n"
             "    # zone zbar needs. Read the digits by hand, then: inventory-md ean EAN"
         )
 
     alternatives = result.get("alternatives") or [result["data"]]
     return (
-        f"* tag:TODO EAN:{result['data']} (needs review — conflicting barcode reads)\n"
+        f"* tag:TODO EAN:{result['data']} -- needs review: conflicting barcode reads\n"
         f"    # Candidates: {', '.join(alternatives)}\n"
         "    # Identical right half, different left half: an EAN-13 parity misdecode\n"
         "    # recomputes the check digit, so every candidate here looks valid."

@@ -17,7 +17,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadF
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from . import moveitem, removeitem
+from . import moveitem, queries, removeitem
 from .parser import find_container_section
 
 # Global inventory data
@@ -353,7 +353,7 @@ def search_inventory(query: str) -> dict:
         # Check items
         matching_items_in_container = []
         for item in container.get("items", []):
-            item_text = item.get("name", "") or item.get("raw_text", "")
+            item_text = queries.item_text(item) or item.get("raw_text", "")
             for term in search_terms:
                 if term in item_text.lower():
                     matching_items_in_container.append(item_text)
@@ -391,7 +391,7 @@ def get_container(container_id: str) -> dict:
                 "parent": container.get("parent"),
                 "description": container.get("description"),
                 "metadata": container.get("metadata", {}),
-                "items": [item.get("name") or item.get("raw_text") for item in container.get("items", [])],
+                "items": [queries.item_text(item) or item.get("raw_text") for item in container.get("items", [])],
                 "image_count": len(container.get("images", [])),
                 "images": container.get("images", [])[:3],  # First 3 images
             }

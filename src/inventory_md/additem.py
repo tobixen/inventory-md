@@ -198,12 +198,13 @@ def format_item_line(
     value: str | None = None,
     tags: list[str] | None = None,
     name: str | None = None,
+    note: str | None = None,
 ) -> str:
     """Build a canonical item bullet line.
 
     Field order follows the process-shopping Stage-3 convention:
     ``category ID tag EAN ISBN bb qty mass volume price value NAME``, with the
-    human-readable name last.  Category path components are lowercased.
+    product name last, and after it `` -- `` and the note on one's own copy.  Category path components are lowercased.
     """
     cats = ",".join("/".join(p.lower() for p in c.split("/")) for c in category.split(","))
     parts = [f"category:{cats}", f"ID:{item_id}"]
@@ -225,8 +226,8 @@ def format_item_line(
         parts.append(f"price:{price}")
     if value:
         parts.append(f"value:{value}")
-    if name:
-        parts.append(name.strip())
+    if text := _parser.join_note((name or "").strip(), (note or "").strip()):
+        parts.append(text)
     return "* " + " ".join(parts)
 
 
@@ -315,6 +316,7 @@ def add_item(
     value: str | None = None,
     tags: list[str] | None = None,
     name: str | None = None,
+    note: str | None = None,
     check_bb: bool = True,
     strict: bool = False,
     lang: str | None = None,
@@ -413,6 +415,7 @@ def add_item(
         value=value,
         tags=tags,
         name=name,
+        note=note,
     )
     result.item_line = item_line
 

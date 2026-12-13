@@ -140,7 +140,8 @@ the record of when, so don't leave a line behind for something no longer there.
 
 **The free text is the product's name, and on a barcoded item it is sent to
 tingbok, a public database.** Nothing about this particular copy belongs in it:
-condition, count, dates, place and price have fields of their own. See "The text
+condition, count, dates, place and price have fields of their own, and anything
+else is a note after ` -- `. See "The text
 is the product's name" in `docs/ADDING-ITEMS.md`.
 
 ### 7. Commit changes

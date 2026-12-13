@@ -122,7 +122,9 @@ def find_todo_items(data: dict) -> list:
             tags = item.get("metadata", {}).get("tags", [])
             if "TODO" in tags:
                 name = item.get("name") or item.get("raw_text", "")
-                todo_items.append((container["id"], name[:60]))
+                if item.get("note"):
+                    name = f"{name} -- {item['note']}"
+                todo_items.append((container["id"], name[:100]))
 
     return todo_items
 

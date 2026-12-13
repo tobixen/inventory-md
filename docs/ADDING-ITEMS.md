@@ -46,7 +46,7 @@ inventory-md edit pork-belly-2026-07-21 --mass 800g --dry-run
 inventory-md edit drill-bosch --tag condition:used --price EUR:89/pcs
 ```
 
-- Supported fields: `--category`, `--name`, `--ean`, `--isbn`, `--bb` (with
+- Supported fields: `--category`, `--name`, `--note`, `--ean`, `--isbn`, `--bb` (with
   `--est`/`--no-est`), `--qty`, `--mass`, `--volume`, `--price`, `--value` and
   `--tag` (repeatable — the given tags *replace* the item's existing ones).
 - An empty value removes a field: `--bb ''` drops the best-before (rejected for
@@ -140,11 +140,11 @@ A photo can decode to **more than one checksum-valid EAN**, because an EAN-13
 misdecode recomputes the check digit — a valid checksum is not evidence of a
 correct read. The extractor decodes each image several ways and discards reads
 that don't corroborate; when it cannot tell which candidate is real it emits a
-single `tag:TODO … (needs review — conflicting barcode reads)` block listing
+single `tag:TODO … -- needs review: conflicting barcode reads` block listing
 them, rather than two item lines that both look legitimate. Never pick one of
 those candidates by eye — resolve it with `inventory-md ean` on each.
 
-A `tag:TODO (barcode-like pattern detected, but nothing decoded)` block means
+A `tag:TODO -- barcode-like pattern detected, but nothing decoded` block means
 the photo has a barcode that zbar could not read at all (torn, occluded,
 blurred, or missing the quiet zone). Read the digits by hand and use
 `inventory-md ean`.
@@ -184,10 +184,11 @@ Items are bullet points inside a container section in `inventory.md`:
 ```markdown
 ## ID:container-id Container description
 
-* category:CONCEPT ID:item-id EAN:EANCODE bb:YYYY-MM qty:N mass:Xg PRODUCT NAME
+* category:CONCEPT ID:item-id EAN:EANCODE bb:YYYY-MM qty:N mass:Xg PRODUCT NAME -- NOTE
 ```
 
-Fields may appear in any order but the product name should come last.
+Fields may appear in any order but the product name, and the note if any, should
+come last.
 
 ### The text is the product's name, and it is published
 
@@ -212,6 +213,16 @@ What another field can hold never goes in the text:
 | price, discount | `price:` |
 | date bought or added | the ID (`rusks-2026-10-28`) |
 | shop, order number, text on the receipt | the shopping staging file and the purchase ledger |
+| anything else: "left by a guest", "for the genoa sheets" | a note after ` -- ` |
+
+A note goes last, after ` -- ` with a space on both sides. It is shown and
+searched like the name, but never sent to tingbok. It is plain text: `EAN:`,
+`mass:` and the like are only read before the ` -- `. `inventory-md add` and
+`edit` take it as `--note`, and `edit --name` leaves it alone.
+
+```markdown
+* category:rope ID:seastar-12 EAN:4046882008310 Liros Seastar 12 mm -- for the genoa sheets
+```
 
 ## Field Reference
 

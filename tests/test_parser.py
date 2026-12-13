@@ -759,3 +759,48 @@ class TestFindContainerSectionExactMatch:
 
     def test_no_match_still_returns_none(self):
         assert parser.find_container_section(self.LINES, "nope") is None
+
+
+class TestItemNote:
+    """What follows `` -- `` on an item line is a note on one's own copy, not part of the product's name."""
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("Seastar 12 mm -- for the genoa sheets", ("Seastar 12 mm", "for the genoa sheets")),
+            ("Seastar 12 mm", ("Seastar 12 mm", "")),
+            ("Torx screws--long", ("Torx screws--long", "")),
+            ("A -- b -- c", ("A", "b -- c")),
+            ("-- unknown rope", ("", "unknown rope")),
+            ("Seastar --", ("Seastar", "")),
+        ],
+    )
+    def test_split_note(self, text, expected) -> None:
+        assert parser.split_note(text) == expected
+
+    def test_parse_keeps_name_and_note_apart(self, tmp_path) -> None:
+        md = tmp_path / "inventory.md"
+        md.write_text(
+            "## ID:Box1 Ropes -- aft\n\n* category:rope ID:r1 qty:2 Seastar 12 mm -- for the sheets\n* ID:r2 Dyneema\n"
+        )
+
+        container = parser.parse_inventory(md)["containers"][0]
+
+        first, second = container["items"]
+        assert (first["name"], first["note"]) == ("Seastar 12 mm", "for the sheets")
+        assert first["metadata"]["qty"] == 2
+        assert "note" not in second
+        assert "Ropes -- aft" in container["heading"]
+
+    def test_a_note_is_plain_text(self, tmp_path) -> None:
+        """An EAN quoted in a note is another product's, and EST in it is no word on the best-before."""
+        md = tmp_path / "inventory.md"
+        md.write_text(
+            "## ID:Box1 T\n\n* ID:b1 bb:2027-01 Block -- EST age, replaces ID:b0 EAN:123 category:x mass:5kg\n"
+        )
+
+        item = parser.parse_inventory(md)["containers"][0]["items"][0]
+
+        assert item["id"] == "b1"
+        assert item["metadata"] == {"id": "b1", "bb": "2027-01-31"}
+        assert item["note"] == "EST age, replaces ID:b0 EAN:123 category:x mass:5kg"

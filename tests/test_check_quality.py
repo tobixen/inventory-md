@@ -476,3 +476,11 @@ class TestAveragedAmountWithEan:
             ]
         )
         assert check_averaged_amount_with_ean(data) == []
+
+
+def test_todo_report_shows_the_note() -> None:
+    item = {"name": "Rope", "note": "measure the length", "metadata": {"tags": ["TODO"]}}
+
+    assert check_quality.check_todo_items({"containers": [{"id": "B", "items": [item]}]}) == [
+        "TODO item in B: Rope -- measure the length"
+    ]

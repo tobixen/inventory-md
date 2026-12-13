@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import pytest
 
-from inventory_md import cli, parse_stages, tingbok_embedded, vocabulary
+from inventory_md import cli, parse_stages, parser, tingbok_embedded, vocabulary
 
 TINGBOK = "https://tingbok.invalid"
 
@@ -440,3 +440,11 @@ class TestParseOfflineFlag:
             assert cli.main(["parse", str(md)]) == 0
 
         assert parse.call_args.kwargs["offline"] is False
+
+
+def test_the_note_never_reaches_tingbok(tmp_path) -> None:
+    md = tmp_path / "inventory.md"
+    md.write_text("## ID:Box1 Test\n\n* EAN:1 category:rope Seastar 12 mm -- left by a guest\n")
+    item = parser.parse_inventory(md)["containers"][0]["items"][0]
+
+    assert parse_stages.ean_observation(item).name == "Seastar 12 mm"

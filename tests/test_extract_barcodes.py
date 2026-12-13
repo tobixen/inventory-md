@@ -320,7 +320,7 @@ class TestFormatForInventory:
 
         result = format_for_inventory(barcode, product)
 
-        assert result == "* tag:book ISBN:9780134685991 (unknown book)"
+        assert result == "* tag:book ISBN:9780134685991 -- unknown book"
 
     def test_unknown_ean_format(self):
         barcode = {"type": "EAN13", "data": "5901234123457"}
@@ -328,7 +328,7 @@ class TestFormatForInventory:
 
         result = format_for_inventory(barcode, product)
 
-        assert "* EAN:5901234123457 (unknown product" in result
+        assert "* EAN:5901234123457 -- unknown product" in result  # a note: it must not reach tingbok as a name
 
 
 class TestRealWorldIsbns:
