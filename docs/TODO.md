@@ -369,6 +369,15 @@ that each container holds 100 ml. Settle whether the parser should accept
 it, whether `inventory-md add` should write it, and whether existing lines
 are migrated, before touching `ADDING-ITEMS.md`.
 
+### Say how much of a pack is left
+
+There is no way to write that a pack is opened. `qty:1 mass:50g` for 5 cubes
+left of a 12×10 g pack loses the pack's size, and reads as a 50 g product.
+Idea: `qty:5/12`, where `qty:12/12` is one full pack holding 12 units. It has
+to be settled what a nested pack looks like (a box of 12 packs, each with 5
+two-packs), how it combines with `mass:` (of the pack or of the unit), and
+how `qty:` then counts in the shopping list, where a plain number is packs.
+
 ---
 
 ## Web UI and deployment
@@ -392,14 +401,6 @@ show up as missing. `check_food_without_amount` does not catch it, since the
 item does have an amount. Options: a quality check that compares each
 matching item's dimension with its wanted target, and/or a conversion with a
 per-category density (water-like foods 1 kg/l) where the mismatch is benign.
-
-## EAN push sends no quantity for parsed amounts
-
-The EAN observations pushed to tingbok during `parse` (`cli.py`, around the
-`quantity` field) take `meta.get("mass") or meta.get("volume")`. Those raw
-strings only survive when the parser could *not* read the amount; a readable
-one is stored as `mass_g`/`volume_l`, so tingbok gets no quantity for any
-normal item. Format the parsed per-unit amount instead (`500g`, `1l`).
 
 ## Category IDs use dashes, never underscores
 

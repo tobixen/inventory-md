@@ -594,6 +594,30 @@ def check_containers_without_images(data: dict) -> list:
 _SHOP_PREFIXED_EAN = re.compile(r"^[A-Za-z][A-Za-z0-9]*-")
 
 
+def check_averaged_amount_with_ean(data: dict) -> list:
+    """Flag barcoded items whose mass or volume is written as an average (``mass:600g/6``).
+
+    ``TOTAL/COUNT`` is the notation for non-uniform items, typically
+    vegetables.  An item with an EAN is a packed product of uniform size,
+    which is written ``qty:6 mass:100g``, so the divisor there is probably
+    a mistake.
+    """
+    offenders = []
+    for container in data.get("containers", []):
+        for item in container.get("items", []):
+            md = item.get("metadata", {})
+            if md.get("ean") and (md.get("mass_averaged") or md.get("volume_averaged")):
+                offenders.append(item.get("id") or md.get("id") or (item.get("name") or "")[:30])
+    if not offenders:
+        return []
+    sample = ", ".join(offenders[:5])
+    more = "" if len(offenders) <= 5 else ", …"
+    return [
+        f"Barcoded items with an averaged mass/volume (TOTAL/COUNT is for non-uniform items; "
+        f"write qty:6 mass:100g): {len(offenders)} items — e.g. {sample}{more}"
+    ]
+
+
 def check_shop_specific_eans(data: dict) -> list:
     """Flag shop-local article numbers stored as a bare, un-prefixed EAN.
 
@@ -694,7 +718,10 @@ def run_all_checks(
 ) -> tuple[dict, dict[str, str]]:
     """Run all quality checks and return (results, fix_map)."""
     warnings = (
-        list(check_todo_items(data)) + list(check_items_without_category(data)) + list(check_shop_specific_eans(data))
+        list(check_todo_items(data))
+        + list(check_items_without_category(data))
+        + list(check_shop_specific_eans(data))
+        + list(check_averaged_amount_with_ean(data))
     )
     infos = check_empty_containers(data) + check_missing_descriptions(data) + check_containers_without_images(data)
     fix_map: dict[str, str] = {}

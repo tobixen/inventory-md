@@ -255,6 +255,9 @@ def extract_metadata(text: str) -> dict[str, Any]:
                 metadata["volume_l"] = amount
             else:
                 metadata[key] = value
+            # TOTAL/COUNT is an average over non-uniform items, not one item's size
+            if amount is not None and "/" in value:
+                metadata[f"{key}_averaged"] = True
         elif key == "bb":
             metadata["bb"] = _normalize_bb_date(value)
         else:

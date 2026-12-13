@@ -396,6 +396,12 @@ class TestExtractMetadataTypedFields:
         assert result["metadata"]["mass_g"] == pytest.approx(35.5)
         assert "mass" not in result["metadata"]
 
+    def test_divisor_marks_an_average(self):
+        """mass:TOTAL/COUNT is an average over non-uniform items, not a size: say so in inventory.json."""
+        assert parser.extract_metadata("qty:3 mass:600g/6 Onions")["metadata"]["mass_averaged"] is True
+        assert parser.extract_metadata("volume:600ml/3 Item")["metadata"]["volume_averaged"] is True
+        assert "mass_averaged" not in parser.extract_metadata("mass:600g Pasta")["metadata"]
+
     def test_volume_divisor_gives_per_unit_volume(self):
         result = parser.extract_metadata("qty:11 volume:5.5l/11 Passata")
         assert result["metadata"]["volume_l"] == pytest.approx(0.5)

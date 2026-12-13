@@ -88,8 +88,6 @@ class TestEanObservation:
             "Kalles Kaviar",
             ean="7310865004703",
             categories=["spreads"],
-            price="EUR:2.49/pcs",
-            price_inferred=True,
             mass="300g",
             mass_inferred=True,
         )
@@ -99,19 +97,29 @@ class TestEanObservation:
         assert obs.categories == ["spreads"]
         assert obs.name == "Kalles Kaviar"
         assert obs.quantity is None
-        assert obs.prices == []
 
-    def test_measured_price_and_mass_are_observations(self) -> None:
-        item = _item("Rice", ean="7021110120016", price="eur:1.50/kg", mass="1kg")
+    @pytest.mark.parametrize(
+        ("amount", "quantity"),
+        [
+            ({"mass_g": 200.0}, "200g"),
+            ({"mass_g": 1500.0}, "1.5kg"),
+            ({"mass_g": 12345.678}, "12345.678g"),
+            ({"mass_g": 1234567.0}, "1234.567kg"),
+            ({"mass_g": 10.0}, "10g"),
+            ({"mass_g": 1000 / 3}, None),
+            ({"volume_l": 0.5}, "500ml"),
+            ({"volume_l": 1.5}, "1.5l"),
+            ({"mass": "2lb"}, None),
+            ({"mass_g": 100.0, "mass_averaged": True}, None),
+            ({"volume_l": 0.5, "volume_averaged": True}, None),
+            ({"mass": "600g/3"}, None),
+        ],
+    )
+    def test_quantity_is_one_packs_size_or_nothing(self, amount, quantity) -> None:
+        """tingbok's quantity is one pack's size: the parsed per-unit amount when exact, never a raw total/count."""
+        item = _item("Egg noodles", ean="4335619053588", **amount)
 
-        obs = parse_stages.ean_observation(item)
-
-        assert obs.quantity == "1kg"
-        assert obs.prices == [{"currency": "EUR", "price": 1.5, "unit": "kg", "shop": None}]
-
-    @pytest.mark.parametrize("price", [None, "", "EUR", "EUR:abc/kg"])
-    def test_unreadable_price_is_none(self, price) -> None:
-        assert parse_stages.parse_price_tag(price) is None
+        assert parse_stages.ean_observation(item).quantity == quantity
 
 
 class TestOfflineSession:
@@ -217,13 +225,92 @@ class TestPushEanObservations:
             "2": _item("B", ean="2", categories=["b"]),
             "3": _item("C", ean="3", categories=["c"]),
         }
-        products = {"1": None, "2": None, "3": {"categories": ["c"]}}
+        products = {"1": None, "2": None, "3": {"name": "C", "categories": ["c"]}}
 
-        with patch.object(vocabulary, "report_ean_to_tingbok", side_effect=[True, False]) as report:
+        with (
+            patch.object(vocabulary, "report_ean_to_tingbok", side_effect=[True, False]) as report,
+            patch.object(vocabulary, "fetch_ean_from_tingbok", side_effect=lambda ean, *a, **k: products[ean]),
+        ):
             counts = parse_stages.push_ean_observations(eans, products, TINGBOK, session=None, cache_dir=None)
 
         assert counts == (1, 1, 1)
         assert [c.args[0] for c in report.call_args_list] == ["1", "2"]
+
+    def _pushed(self, item: dict, product: dict | None, now: dict | Exception | None = None) -> list:
+        """The PUTs made for *item* when the parse saw *product*, and tingbok answers *now* (default: the same)."""
+        answer = {"side_effect": now} if isinstance(now, Exception) else {"return_value": now or product}
+        with (
+            patch.object(vocabulary, "report_ean_to_tingbok", return_value=True) as report,
+            patch.object(vocabulary, "fetch_ean_from_tingbok", **answer),
+        ):
+            parse_stages.push_ean_observations({"1": item}, {"1": product}, TINGBOK, session=None, cache_dir=None)
+        return report.call_args_list
+
+    def test_inventory_price_tag_is_not_pushed(self) -> None:
+        """A price: tag has no date and may carry a pack count as its unit (price:EUR:2.45/6)."""
+        item = _item("Toilet paper", ean="1", categories=["toilet-paper"], price="EUR:2.45/6")
+
+        calls = self._pushed(item, None)
+
+        assert len(calls) == 1
+        assert not calls[0].kwargs.get("prices")
+
+    def test_a_known_name_is_never_overwritten(self) -> None:
+        """The inventory line's text carries notes (moved from food2, bought by mistake) that are no product name."""
+        item = _item("Egg noodles (moved from food2 2026-11-17)", ean="1", categories=["noodles"])
+
+        calls = self._pushed(item, {"name": "Egg noodles", "categories": []})
+
+        assert len(calls) == 1
+        assert calls[0].args[2] is None
+
+    def test_a_missing_name_is_filled(self) -> None:
+        item = _item("Egg noodles", ean="1", categories=["noodles"])
+
+        calls = self._pushed(item, {"name": None, "categories": ["noodles"]})
+
+        assert len(calls) == 1
+        assert calls[0].args[2] == "Egg noodles"
+
+    def test_unknown_product_gets_the_name(self) -> None:
+        calls = self._pushed(_item("Egg noodles", ean="1"), None)
+
+        assert calls[0].args[2] == "Egg noodles"
+
+    def test_a_failed_lookup_is_no_unknown_product(self) -> None:
+        """The lookup gives None for a timeout too; the name must not go out on the strength of that."""
+        item = _item("Egg noodles (moved from food2)", ean="1", categories=["noodles"])
+
+        assert self._pushed(item, None, now=vocabulary.TingbokUnavailableError("timeout")) == []
+
+    def test_a_stale_cached_miss_is_looked_up_again(self) -> None:
+        item = _item("Egg noodles (moved from food2)", ean="1", categories=["noodles"])
+
+        calls = self._pushed(item, None, now={"name": "Egg noodles 200g", "categories": []})
+
+        assert len(calls) == 1
+        assert calls[0].args[2] is None
+
+    def test_a_known_quantity_is_never_overwritten(self) -> None:
+        """What is left of an opened pack (50g of 120g) is not the pack's size."""
+        item = _item("Bouillon cubes", ean="1", categories=["bouillon"], mass_g=50.0)
+
+        assert self._pushed(item, {"name": "Bouillon", "quantity": "120g", "categories": ["bouillon"]}) == []
+
+    def test_a_total_count_quantity_is_replaced(self) -> None:
+        """An average (600g/3) is no pack size and does not belong in tingbok."""
+        item = _item("Egg noodles", ean="1", categories=["noodles"], mass_g=200.0)
+
+        calls = self._pushed(item, {"name": "Egg noodles", "quantity": "600g/3", "categories": ["noodles"]})
+
+        assert len(calls) == 1
+        assert calls[0].kwargs["quantity"] == "200g"
+
+    def test_nothing_is_pushed_without_categories_once_the_name_is_dropped(self) -> None:
+        """tingbok refuses a PUT with neither name nor categories, so the new quantity waits for a category."""
+        item = _item("Egg noodles (Lidl)", ean="1", mass_g=250.0)
+
+        assert self._pushed(item, {"name": "Egg noodles", "quantity": None, "categories": []}) == []
 
 
 class TestParseOffline:

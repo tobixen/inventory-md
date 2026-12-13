@@ -14,6 +14,7 @@ and they answer from the client-side cache and the in-process tingbok only.
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -27,33 +28,12 @@ if TYPE_CHECKING:
     Session = niquests.Session | vocabulary.OfflineSession
 
 
-def parse_price_tag(price_str: str | None, shop: str | None = None) -> dict | None:
-    """Parse an inventory ``price:`` tag value into a PriceObservation dict.
-
-    Handles format ``CURRENCY:VALUE/UNIT`` (e.g. ``EUR:0.78/piece``).
-    Returns ``None`` if the string cannot be parsed.
-    """
-    if not price_str:
-        return None
-    try:
-        currency, rest = price_str.split(":", 1)
-        if "/" in rest:
-            value_str, unit = rest.rsplit("/", 1)
-        else:
-            value_str, unit = rest, "pcs"
-        return {
-            "currency": currency.upper(),
-            "price": float(value_str),
-            "unit": unit,
-            "shop": shop or None,
-        }
-    except (ValueError, AttributeError):
-        return None
-
-
 # =============================================================================
 # Local stages: markdown in, files out
 # =============================================================================
+
+
+logger = logging.getLogger(__name__)
 
 
 def add_container_ids(md_file: Path, skip_sections: list[str]) -> None:
@@ -300,12 +280,17 @@ def write_vocabulary(
 
 
 class EanObservation(NamedTuple):
-    """What the inventory has observed about one EAN, as tingbok takes it."""
+    """What the inventory has observed about one EAN, as tingbok takes it.
+
+    No price: an inventory ``price:`` tag has no date and no shop, and its
+    unit may be a pack count (``price:EUR:2.45/6``), so it is no observation
+    tingbok can use.  Dated prices reach tingbok from the receipt, through
+    purchase-pipeline's ``tingbok-push``.
+    """
 
     categories: list[str]
     name: str | None
     quantity: str | None
-    prices: list[dict]
 
 
 def collect_eans(data: dict[str, Any]) -> dict[str, dict]:
@@ -318,21 +303,53 @@ def collect_eans(data: dict[str, Any]) -> dict[str, dict]:
     }
 
 
+def _exact(value: float) -> str | None:
+    """*value* written with at most three decimals, or ``None`` if that would round it."""
+    if abs(round(value, 3) - value) > 1e-9:
+        return None
+    return f"{value:.3f}".rstrip("0").rstrip(".")
+
+
+def pack_quantity(meta: dict) -> str | None:
+    """The size of one pack, as tingbok's ``quantity`` takes it, or ``None``.
+
+    Made from the parsed amount (``mass_g``/``volume_l``).  An averaged
+    amount (``mass:600g/6``, the notation for non-uniform items such as
+    vegetables) is no pack size and is not sent, nor is an amount that is not
+    exact to three decimals, nor one the parser could not read
+    (``mass:2lb``).
+    """
+    if meta.get("mass_averaged") or meta.get("volume_averaged"):
+        return None
+    grams = meta.get("mass_g")
+    if isinstance(grams, int | float) and grams > 0:
+        if grams >= 1000 and (kg := _exact(grams / 1000)):
+            return f"{kg}kg"
+        text = _exact(grams)
+        return f"{text}g" if text else None
+    litres = meta.get("volume_l")
+    if isinstance(litres, int | float) and litres > 0:
+        if litres < 1:
+            text = _exact(litres * 1000)
+            return f"{text}ml" if text else None
+        text = _exact(litres)
+        return f"{text}l" if text else None
+    return None
+
+
 def ean_observation(item: dict) -> EanObservation:
     """The observation *item* makes about its product.
 
-    An estimated price or amount is a guess, not an observation, and is left out.
+    An estimated amount is a guess, not an observation, and is left out.
     """
     meta = item.get("metadata", {})
     quantity: str | None = None
     if not (meta.get("mass_inferred") or meta.get("volume_inferred")):
-        quantity = meta.get("mass") or meta.get("volume") or None
-    price = None if meta.get("price_inferred") else parse_price_tag(meta.get("price"))
+        quantity = pack_quantity(meta)
     return EanObservation(
         categories=meta.get("categories") or [],
         name=item.get("name") or None,
         quantity=quantity,
-        prices=[price] if price else [],
     )
 
 
@@ -381,24 +398,50 @@ def push_ean_observations(
     session: Session | None,
     cache_dir: Path | None,
 ) -> tuple[int, int, int]:
-    """PUT each EAN's observation to tingbok unless *products* already reflects it.
+    """PUT what each EAN's inventory line can add to tingbok.
+
+    The line's name and quantity only fill gaps.  Its text carries notes (where
+    an item was moved, why it was bought) and its amount may be what is left of
+    an opened pack, so neither may overwrite what tingbok has.
 
     Returns the number pushed, failed and skipped as already up to date.
     """
     reported = failed = skipped = 0
     for ean, item in eans.items():
         obs = ean_observation(item)
-        if not vocabulary.ean_observation_needed(products.get(ean), obs.categories, obs.name, obs.quantity, obs.prices):
+
+        def gaps(product: dict | None, obs: EanObservation = obs) -> tuple[str | None, str | None] | None:
+            """The name and quantity to send, or ``None`` if there is nothing to push."""
+            name = obs.name if not (product or {}).get("name") else None
+            quantity = obs.quantity if vocabulary.lacks_quantity(product) else None
+            # tingbok refuses a PUT that has neither a name nor categories.
+            if not (name or obs.categories):
+                return None
+            needed = vocabulary.ean_observation_needed(product, obs.categories, name, quantity, None)
+            return (name, quantity) if needed else None
+
+        if gaps(products.get(ean)) is None:
             skipped += 1
             continue
+        # *products* may come from the cache, or miss a product because the
+        # lookup failed: ask again before filling a gap that may be none.
+        try:
+            found = gaps(vocabulary.fetch_ean_from_tingbok(ean, tingbok_url, session=session))
+        except vocabulary.TingbokUnavailableError as exc:
+            logger.warning("EAN %s not pushed, tingbok does not answer: %s", ean, exc)
+            failed += 1
+            continue
+        if found is None:
+            skipped += 1
+            continue
+        name, quantity = found
         ok = vocabulary.report_ean_to_tingbok(
             ean,
             obs.categories,
-            obs.name,
+            name,
             tingbok_url,
             session=session,
-            quantity=obs.quantity,
-            prices=obs.prices,
+            quantity=quantity,
             cache_dir=cache_dir,
         )
         if ok is False:

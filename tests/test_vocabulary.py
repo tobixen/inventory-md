@@ -2028,6 +2028,17 @@ class TestLookupEanViaTingbok:
 
         assert result is None
 
+    def test_fetch_tells_a_failure_from_an_unknown_product(self) -> None:
+        from unittest.mock import MagicMock, patch
+
+        with patch("niquests.get", return_value=MagicMock(status_code=404)):
+            assert vocabulary.fetch_ean_from_tingbok("1", self.TINGBOK_URL) is None
+        with (
+            patch("niquests.get", side_effect=Exception("timeout")),
+            pytest.raises(vocabulary.TingbokUnavailableError),
+        ):
+            vocabulary.fetch_ean_from_tingbok("1", self.TINGBOK_URL)
+
     def test_url_constructed_correctly(self) -> None:
         from unittest.mock import MagicMock, patch
 
@@ -2417,8 +2428,9 @@ class TestEanObservationNeeded:
     def test_quantity_already_matches_returns_false(self) -> None:
         assert not vocabulary.ean_observation_needed(self._product(), [], None, "300g", None)
 
-    def test_quantity_differs_returns_true(self) -> None:
-        assert vocabulary.ean_observation_needed(self._product(), [], None, "250g", None)
+    def test_quantity_differs_returns_false(self) -> None:
+        """The inventory may hold what is left of an opened pack: it never overrides tingbok."""
+        assert not vocabulary.ean_observation_needed(self._product(), [], None, "250g", None)
 
     def test_price_already_present_returns_false(self) -> None:
         price = {"date": "2026-03-08", "currency": "NOK", "price": 9.9, "unit": "pcs"}
@@ -2428,6 +2440,16 @@ class TestEanObservationNeeded:
     def test_price_missing_returns_true(self) -> None:
         price = {"date": "2026-03-08", "currency": "NOK", "price": 9.9, "unit": "pcs"}
         assert vocabulary.ean_observation_needed(self._product(prices=[]), [], None, None, [price])
+
+    def test_name_for_a_nameless_product_returns_true(self) -> None:
+        product = self._product()
+        product["name"] = None
+        assert vocabulary.ean_observation_needed(product, [], "Kaviar", None, None)
+
+    def test_quantity_spelt_differently_returns_false(self) -> None:
+        product = self._product()
+        product["quantity"] = "0.3kg"
+        assert not vocabulary.ean_observation_needed(product, [], None, "300g", None)
 
     def test_none_product_with_data_returns_true(self) -> None:
         assert vocabulary.ean_observation_needed(None, ["food"], None, None, None)

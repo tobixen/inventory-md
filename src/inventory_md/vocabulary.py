@@ -1621,8 +1621,6 @@ def lookup_ean_via_tingbok(
         Product dict with keys ``ean``, ``name``, ``brand``, ``quantity``,
         ``categories``, ``image_url``, ``source`` — or ``None``.
     """
-    import niquests
-
     offline = isinstance(session, OfflineSession)
     if cache_dir is not None:
         cache_path = cache_dir / f"{ean}.json"
@@ -1636,23 +1634,44 @@ def lookup_ean_via_tingbok(
             if offline or data is not None or _cache_read(cache_path, _EAN_NEGATIVE_CACHE_TTL_DAYS) is not None:
                 return data
 
-    getter = session.get if session is not None else niquests.get
-    base = tingbok_url.rstrip("/")
     try:
-        response = getter(f"{base}/api/ean/{ean}", timeout=5.0)
-        if response.status_code == 404:
-            if cache_dir is not None:
-                _cache_write(cache_dir / f"{ean}.json", data=None)
-            return None
-        response.raise_for_status()
-        data = response.json()
-    except Exception as exc:
+        data = fetch_ean_from_tingbok(ean, tingbok_url, session=session)
+    except TingbokUnavailableError as exc:
         logger.debug("EAN lookup failed for %s: %s", ean, exc)
         return None
 
     if cache_dir is not None:
         _cache_write(cache_dir / f"{ean}.json", data=data)
     return data
+
+
+def fetch_ean_from_tingbok(
+    ean: str,
+    tingbok_url: str,
+    session: niquests.Session | None = None,
+) -> dict | None:
+    """What tingbok has on *ean* right now, past any cache; ``None`` if it does not know the product.
+
+    Raises :class:`TingbokUnavailableError` if tingbok gives no answer, which
+    :func:`lookup_ean_via_tingbok` does not tell from an unknown product.
+    """
+    import niquests
+
+    getter = session.get if session is not None else niquests.get
+    try:
+        response = getter(f"{tingbok_url.rstrip('/')}/api/ean/{ean}", timeout=5.0)
+        if response.status_code == 404:
+            return None
+        response.raise_for_status()
+        return response.json()
+    except Exception as exc:
+        raise TingbokUnavailableError(str(exc)) from exc
+
+
+def lacks_quantity(product: dict | None) -> bool:
+    """Whether *product* has no pack size: none at all, or an average such as ``600g/3``."""
+    quantity = (product or {}).get("quantity")
+    return not quantity or "/" in quantity
 
 
 def ean_observation_needed(
@@ -1671,8 +1690,10 @@ def ean_observation_needed(
     Args:
         product:    Result of :func:`lookup_ean_via_tingbok` (may be ``None``).
         categories: Category paths from the inventory.
-        name:       Product name from the inventory (``None`` = unknown).
-        quantity:   Weight/volume string (``None`` = unknown).
+        name:       Product name from the inventory (``None`` = unknown); counts only for a
+                    *product* that has no name yet.
+        quantity:   Weight/volume string (``None`` = unknown); counts only for a *product*
+                    that has no pack size yet (see :func:`lacks_quantity`).
         prices:     Price observations to push (``None`` or empty = none).
     """
     if not categories and not name and not quantity and not prices:
@@ -1684,7 +1705,10 @@ def ean_observation_needed(
     if any(c not in existing_cats for c in categories):
         return True
 
-    if quantity and quantity != product.get("quantity"):
+    if quantity and lacks_quantity(product):
+        return True
+
+    if name and not product.get("name"):
         return True
 
     existing_prices: list[dict] = product.get("prices") or []

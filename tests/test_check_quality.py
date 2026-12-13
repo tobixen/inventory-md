@@ -11,6 +11,7 @@ from inventory_md.check_quality import (
     _category_is_food,
     _is_food_concept,
     apply_fixes,
+    check_averaged_amount_with_ean,
     check_broad_categories,
     check_food_without_amount,
     check_food_without_bb,
@@ -457,3 +458,21 @@ class TestFoodClassificationViaAncestors:
 
     def test_no_concept_is_not_food(self):
         assert not _is_food_concept(None, ancestors_of=lambda cid: ["food"])
+
+
+class TestAveragedAmountWithEan:
+    def test_divisor_on_a_barcoded_item_is_flagged(self):
+        """A barcode means a packed, uniform product: mass:600g/6 there is probably a mistake."""
+        data = _inv([{"id": "noodles", "metadata": {"ean": "4335619053588", "mass_g": 100.0, "mass_averaged": True}}])
+        issues = check_averaged_amount_with_ean(data)
+        assert len(issues) == 1
+        assert "noodles" in issues[0]
+
+    def test_divisor_without_ean_and_plain_mass_with_ean_pass(self):
+        data = _inv(
+            [
+                {"id": "onions", "metadata": {"mass_g": 200.0, "mass_averaged": True}},
+                {"id": "pasta", "metadata": {"ean": "8076800195057", "mass_g": 500.0}},
+            ]
+        )
+        assert check_averaged_amount_with_ean(data) == []

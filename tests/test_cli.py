@@ -431,6 +431,7 @@ class TestParseCommandEanLookup:
         with self._tingbok_patches(vocabulary):
             with (
                 patch.object(vocabulary, "lookup_ean_via_tingbok", return_value=None),
+                patch.object(vocabulary, "fetch_ean_from_tingbok", return_value=None),
                 patch.object(vocabulary, "ean_observation_needed", return_value=True),
                 patch.object(vocabulary, "report_ean_to_tingbok", side_effect=[True, False]),
             ):
@@ -439,8 +440,8 @@ class TestParseCommandEanLookup:
         out = capsys.readouterr().out
         assert "Pushed 1 observation(s), 1 failed, 0 already up-to-date" in out
 
-    def test_estimated_price_not_pushed(self, tmp_path, monkeypatch) -> None:
-        """An estimated price or amount is a guess and must not reach tingbok as an observation."""
+    def test_estimated_amount_and_price_tags_not_pushed(self, tmp_path, monkeypatch) -> None:
+        """An estimated amount is a guess, and a price: tag is undated: neither reaches tingbok."""
         from unittest.mock import patch
 
         from inventory_md import cli, vocabulary
@@ -455,16 +456,37 @@ class TestParseCommandEanLookup:
         with self._tingbok_patches(vocabulary):
             with (
                 patch.object(vocabulary, "lookup_ean_via_tingbok", return_value=None),
+                patch.object(vocabulary, "fetch_ean_from_tingbok", return_value=None),
                 patch.object(vocabulary, "ean_observation_needed", return_value=True),
                 patch.object(vocabulary, "report_ean_to_tingbok", return_value=True) as mock_report,
             ):
                 cli.parse_command(inventory_md, tingbok_url="https://tingbok.example.com")
 
-        prices = {c.args[0]: c.kwargs["prices"] for c in mock_report.call_args_list}
         quantities = {c.args[0]: c.kwargs["quantity"] for c in mock_report.call_args_list}
-        assert prices["7310865004703"] == []
         assert quantities["7310865004703"] is None
-        assert prices["7021110120016"] == [{"currency": "EUR", "price": 1.5, "unit": "pcs", "shop": None}]
+        assert sorted(quantities) == ["7021110120016", "7310865004703"]
+        assert not any(c.kwargs.get("prices") for c in mock_report.call_args_list)
+
+    def test_total_over_count_is_not_pushed(self, tmp_path, monkeypatch) -> None:
+        """mass:600g/3 is an average over non-uniform items, never one pack's size."""
+        from unittest.mock import patch
+
+        from inventory_md import cli, vocabulary
+
+        inventory_md = self._write_inventory(
+            tmp_path, "## ID:Box1 Test\n\n* EAN:4335619053588 category:noodles qty:3 mass:600g/3 Egg noodles\n"
+        )
+        monkeypatch.chdir(tmp_path)
+
+        with self._tingbok_patches(vocabulary):
+            with (
+                patch.object(vocabulary, "lookup_ean_via_tingbok", return_value=None),
+                patch.object(vocabulary, "fetch_ean_from_tingbok", return_value=None),
+                patch.object(vocabulary, "report_ean_to_tingbok", return_value=True) as mock_report,
+            ):
+                cli.parse_command(inventory_md, tingbok_url="https://tingbok.example.com")
+
+        assert mock_report.call_args.kwargs["quantity"] is None
 
 
 class TestShoppingListCommand:

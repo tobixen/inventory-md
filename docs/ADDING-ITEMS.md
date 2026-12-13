@@ -263,6 +263,8 @@ Common cross-cutting tags: `tag:TODO` (needs review), `tag:condition:new`, `tag:
 
 **Divisor convention** for non-uniform items: if 1.2 kg of onions were bought, counted as six, and four remain, write `qty:4 mass:1200g/6` — the average mass per onion is 200 g, giving ~800 g estimated total.  If the quantity of onions is unknown, then use just `mass:1200g`.
 
+The divisor is for non-uniform items only.  Uniform, packed goods are written per unit — `qty:3 mass:100g`, never `mass:300g/3` — and a divisor on an item with an `EAN:` is flagged by `inventory-md-check-quality`.  `inventory.json` marks an averaged amount with `mass_averaged` or `volume_averaged`, and such an amount is not reported to tingbok, whose quantity is the size of one pack.
+
 Do not round weights down to zero (e.g. 43 g of garlic → `mass:43g`, not omitted).
 
 **Estimated amounts** take the same `:EST` suffix as an estimated best-before
@@ -332,8 +334,9 @@ When buying a bundle, record the **net per-unit price** (total paid ÷ quantity)
 
 A price that was not read off a receipt or price tag — remembered, or looked up
 afterwards — gets the `:EST` suffix: `price:EUR:2.49/pcs:EST`.  It is marked
-`price_inferred` in `inventory.json` and is never reported upstream as a price
-observation.
+`price_inferred` in `inventory.json`.  No `price:` tag is reported to tingbok
+by `parse`: it carries no date or shop, so it is not an observation tingbok can
+use.
 
 The value of an item is of course non-trivial.  The real value may even be negative if it's difficult to discard the item.  The subjective value may be higher than the market value, nobody may want to buy your old sleeping bag, but if you use it often it may be almost as valuable as a new sleeping bag, as the alternative to using the old one may be to buy a new one.
 
