@@ -187,7 +187,31 @@ Items are bullet points inside a container section in `inventory.md`:
 * category:CONCEPT ID:item-id EAN:EANCODE bb:YYYY-MM qty:N mass:Xg PRODUCT NAME
 ```
 
-Fields may appear in any order but the human-readable description should come last.
+Fields may appear in any order but the product name should come last.
+
+### The text is the product's name, and it is published
+
+On a line with an `EAN:`, the free text is the **name of the product**, not a
+description of your copy of it. Where tingbok has no name for that EAN,
+`inventory-md parse` sends the text there, and tingbok is a public database
+shared by everyone.
+
+Write what would be true of any copy in any shop: brand, product, variety, size,
+in the original language and/or English. `Tastino wheat & rye rusks 360g` is a
+name; `rusks (3 packs opened, spread over food1)` is not. The same rule makes
+items without a barcode easier to find, so follow it there too.
+
+What another field can hold never goes in the text:
+
+| About your copy | Goes in |
+|---|---|
+| how many, "2 packs", "5 of 16 bought" | `qty:` |
+| best-before date, "expired", "date not legible" | `bb:` (`:EST` when not read off the product) |
+| used, opened, rusty, broken | `tag:condition:…` |
+| where it is, or was moved from | the container it is listed under; git has the history |
+| price, discount | `price:` |
+| date bought or added | the ID (`rusks-2026-10-28`) |
+| shop, order number, text on the receipt | the shopping staging file and the purchase ledger |
 
 ## Field Reference
 

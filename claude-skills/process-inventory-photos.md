@@ -135,8 +135,13 @@ An item missing from the inventory counts as consumed, and the git history is
 the record of when, so don't leave a line behind for something no longer there.
 
 ```markdown
-* category:concept ID:item-id qty:N mass:Xg Item description (brand, model)
+* category:concept ID:item-id qty:N mass:Xg Product name (brand, model, size)
 ```
+
+**The free text is the product's name, and on a barcoded item it is sent to
+tingbok, a public database.** Nothing about this particular copy belongs in it:
+condition, count, dates, place and price have fields of their own. See "The text
+is the product's name" in `docs/ADDING-ITEMS.md`.
 
 ### 7. Commit changes
 
