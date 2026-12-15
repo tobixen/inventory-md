@@ -312,6 +312,39 @@ def join_note(name: str, note: str | None) -> str:
     return f"{name} -- {note}".strip() if note else name
 
 
+_BULLET_PREFIXES = ("* ", "- ")
+
+
+def item_line_id(line: str) -> str | None:
+    """The ID of the item on a markdown bullet line, as :func:`parse_inventory` reads it.
+
+    ``ID:x``, ``id:x`` and ``(ID:x)`` all count; an ``ID:`` in the note after
+    `` -- `` does not.  ``None`` for a line that is no bullet or has no ID.
+    """
+    stripped = line.lstrip()
+    if not stripped.startswith(_BULLET_PREFIXES):
+        return None
+    name, _note = split_note(stripped[2:])
+    item_id = extract_metadata(name)["metadata"].get("id")
+    return str(item_id) if item_id else None
+
+
+def bullet_block_end(lines: list[str], index: int) -> int:
+    """The end (exclusive) of the bullet at ``lines[index]`` with its sub-bullets.
+
+    That is the run of immediately following bullets indented deeper than it.
+    """
+    indent = len(lines[index]) - len(lines[index].lstrip())
+    end = index + 1
+    while end < len(lines):
+        nxt = lines[end]
+        if nxt.lstrip().startswith(_BULLET_PREFIXES) and len(nxt) - len(nxt.lstrip()) > indent:
+            end += 1
+        else:
+            break
+    return end
+
+
 def parse_inventory(md_file: Path, config: dict[str, Any] | None = None) -> dict[str, Any]:
     """
     Parse the markdown inventory file into structured data using markdown-it-py.

@@ -60,19 +60,16 @@ import json
 import sys
 from pathlib import Path
 
-try:
-    from PIL import Image
-    from pyzbar.pyzbar import decode
-
-    HAS_BARCODE_DEPS = True
-except ImportError:
-    # Don't sys.exit at import time — that turns into a SystemExit during pytest
-    # collection (and kills any importer). Degrade gracefully like the niquests /
-    # easyocr blocks below; the CLI re-checks and exits with a friendly message,
-    # and extract_barcodes() raises a clear error if actually called.
-    Image = None
-    decode = None
-    HAS_BARCODE_DEPS = False
+# Decoding photos lives in the package, where `inventory-md sync-eans` uses it
+# too; re-exported here for callers (and tests) that only import this script.
+# Without pyzbar it still imports: HAS_BARCODE_DEPS is False, the CLI exits with
+# a friendly message, and extract_barcodes() raises a clear error.
+from inventory_md.photo_barcodes import (
+    DECODE_VARIANTS,  # noqa: F401
+    HAS_BARCODE_DEPS,
+    Image,
+    extract_barcodes,
+)
 
 try:
     import niquests as requests
@@ -111,14 +108,21 @@ try:
 except ImportError:  # pragma: no cover
     extract_best_before = None
 
-# Checksum and confusability arithmetic lives in the package so `inventory-md
-# ean` and check_quality can share it. Re-exported here for callers (and tests)
-# that only import this script.
+# Checksum, ISBN and confusability arithmetic lives in the package so
+# `inventory-md ean`, `sync-eans` and check_quality can share it. Re-exported
+# here for callers (and tests) that only import this script.
 from inventory_md.barcodes import (  # noqa: E402  (kept next to its sibling import)
+    is_ean,
+    is_isbn,
+    is_lookupable,
     is_parity_confusable,
     is_restricted_gs1_prefix,
-    validate_ean_checksum,
-    validate_upce_checksum,
+    isbn10_to_isbn13,
+    normalize_isbn,
+    validate_ean_checksum,  # noqa: F401
+    validate_isbn10_checksum,  # noqa: F401
+    validate_isbn13_checksum,  # noqa: F401
+    validate_upce_checksum,  # noqa: F401
 )
 
 
@@ -140,101 +144,6 @@ def save_cache(cache: dict, cache_path: Path):
             json.dump(cache, f, indent=2, ensure_ascii=False)
     except OSError as e:
         print(f"Warning: Could not save cache: {e}", file=sys.stderr)
-
-
-# Decoding the same photo more than once, differently, is how we tell a real
-# read from a misdecode.  zbar's own uncertainty threshold is not reachable
-# through pyzbar (it only sets ZBAR_CFG_ENABLE), so we corroborate at this
-# level instead: rescaling re-quantises the bar widths and autocontrast changes
-# the binarisation threshold, so a read that survived a bar-width error at one
-# scale is unlikely to reproduce at another.  A code seen in only one variant
-# is weak evidence.
-DECODE_VARIANTS = ("original", "scale-0.6", "autocontrast")
-
-
-_VARIANT_SCALE = 0.6
-
-
-def _decode_variants(image: "Image.Image") -> list[tuple["Image.Image", float]]:
-    """Return ``(image, scale)`` pairs for the renderings :func:`extract_barcodes` scans.
-
-    ``scale`` maps a coordinate in the variant back to the original image, so
-    every read can be located in one shared coordinate system.
-    """
-    from PIL import ImageOps
-
-    base = ImageOps.exif_transpose(image)
-    w, h = base.size
-    small = base.resize((max(1, int(w * _VARIANT_SCALE)), max(1, int(h * _VARIANT_SCALE))), Image.LANCZOS)
-    return [
-        (base, 1.0),
-        (small, _VARIANT_SCALE),
-        (ImageOps.autocontrast(base.convert("L")), 1.0),
-    ]
-
-
-def extract_barcodes(image_path: Path, corroborate: bool = True) -> list[dict]:
-    """
-    Extract all barcodes and QR codes from an image.
-
-    Returns list of dicts with: type, data, polygon, bbox, corroboration, variants.
-
-    ``bbox`` is ``(left, top, right, bottom)`` in the original image's
-    coordinates — where in the photo the code was read — and ``corroboration``
-    is how many of the ``variants`` decode passes produced this exact code.
-    :func:`resolve_candidates` uses both to pick between conflicting reads.
-    With ``corroborate=False`` the image is scanned once (faster, but every code
-    then looks equally trustworthy).
-    """
-    if not HAS_BARCODE_DEPS:
-        raise RuntimeError("Barcode scanning requires pyzbar and pillow (pip install pyzbar pillow)")
-    try:
-        image = Image.open(image_path)
-        image.load()
-    except Exception as e:
-        print(f"Error reading {image_path}: {e}", file=sys.stderr)
-        return []
-
-    from PIL import ImageOps
-
-    variants = _decode_variants(image) if corroborate else [(ImageOps.exif_transpose(image), 1.0)]
-
-    # Corroboration counts *variants that agreed*, not decoded occurrences: two
-    # copies of the same product in one frame are one variant agreeing twice,
-    # and counting them twice would make "3 of 3 decode passes" a lie and break
-    # the margin rule that rests on it.
-    seen_in: dict[tuple[str, str], set[int]] = {}
-    found: dict[tuple[str, str], dict] = {}
-    for index, (variant, scale) in enumerate(variants):
-        for barcode in decode(variant):
-            key = (barcode.type, barcode.data.decode("utf-8"))
-            seen_in.setdefault(key, set()).add(index)
-            if key in found:
-                continue
-            # Polygons are reported verbatim only for the original image; a
-            # rescaled read still contributes its location, mapped back.
-            polygon = None
-            bbox = None
-            if barcode.polygon:
-                xs = [p.x / scale for p in barcode.polygon]
-                ys = [p.y / scale for p in barcode.polygon]
-                bbox = (int(min(xs)), int(min(ys)), int(max(xs)), int(max(ys)))
-                if index == 0:
-                    polygon = [(p.x, p.y) for p in barcode.polygon]
-            found[key] = {
-                "type": key[0],  # EAN13, EAN8, UPCA, QRCODE, CODE128, etc.
-                "data": key[1],
-                "polygon": polygon,
-                "bbox": bbox,
-            }
-
-    results = []
-    for key, entry in found.items():
-        entry["corroboration"] = len(seen_in[key])
-        entry["variants"] = len(variants)
-        results.append(entry)
-
-    return results
 
 
 def bbox_overlap_fraction(a: tuple | None, b: tuple | None) -> float:
@@ -720,68 +629,6 @@ def lookup_tingbok(ean: str) -> dict | None:
         return None
 
 
-def normalize_isbn(isbn: str) -> str:
-    """Remove hyphens and spaces from ISBN."""
-    return isbn.replace("-", "").replace(" ", "")
-
-
-def validate_isbn10_checksum(isbn: str) -> bool:
-    """Validate ISBN-10 check digit."""
-    if len(isbn) != 10:
-        return False
-
-    total = 0
-    for i, char in enumerate(isbn[:-1]):
-        if not char.isdigit():
-            return False
-        total += int(char) * (10 - i)
-
-    # Last digit can be 'X' (represents 10)
-    last = isbn[-1].upper()
-    if last == "X":
-        total += 10
-    elif last.isdigit():
-        total += int(last)
-    else:
-        return False
-
-    return total % 11 == 0
-
-
-def validate_isbn13_checksum(isbn: str) -> bool:
-    """Validate ISBN-13 check digit (same as EAN-13)."""
-    if len(isbn) != 13 or not isbn.isdigit():
-        return False
-    if not isbn.startswith(("978", "979")):
-        return False
-    return validate_ean_checksum(isbn)
-
-
-def is_isbn(data: str) -> bool:
-    """Check if a string is a valid ISBN-10 or ISBN-13."""
-    normalized = normalize_isbn(data)
-
-    if len(normalized) == 10:
-        return validate_isbn10_checksum(normalized)
-    elif len(normalized) == 13:
-        return validate_isbn13_checksum(normalized)
-    return False
-
-
-def isbn10_to_isbn13(isbn10: str) -> str:
-    """Convert ISBN-10 to ISBN-13."""
-    isbn10 = normalize_isbn(isbn10)
-    if len(isbn10) != 10:
-        return isbn10
-
-    # Add 978 prefix and recalculate check digit
-    base = "978" + isbn10[:-1]
-    digits = [int(d) for d in base]
-    total = sum(d * (1 if i % 2 == 0 else 3) for i, d in enumerate(digits))
-    check = (10 - (total % 10)) % 10
-    return base + str(check)
-
-
 def lookup_openlibrary(isbn: str) -> dict | None:
     """
     Look up an ISBN using Open Library API.
@@ -968,51 +815,6 @@ def lookup_code(code: str, cache: dict, use_cache: bool = True) -> tuple[dict | 
 def lookup_ean(ean: str, cache: dict, use_cache: bool = True) -> tuple[dict | None, bool]:
     """Look up an EAN, checking cache first. (Alias for lookup_code)"""
     return lookup_code(ean, cache, use_cache)
-
-
-def is_lookupable(barcode_type: str, data: str) -> tuple[bool, str]:
-    """
-    Check if barcode can be looked up online.
-
-    Returns (can_lookup, code_type) where code_type is 'ean', 'isbn', or ''.
-    """
-    # Check for ISBN first (ISBN-13 starts with 978/979)
-    normalized = normalize_isbn(data)
-    if len(normalized) == 13 and normalized.startswith(("978", "979")):
-        if validate_isbn13_checksum(normalized):
-            return True, "isbn"
-    if len(normalized) == 10 and validate_isbn10_checksum(normalized):
-        return True, "isbn"
-
-    # UPC-E's check digit covers the *expanded* UPC-A, not the eight characters
-    # as printed, so EAN-8 arithmetic rejects genuine reads.
-    if barcode_type == "UPCE":
-        if not validate_upce_checksum(data):
-            print(f"Warning: Invalid checksum for {data}", file=sys.stderr)
-            return False, ""
-        return True, "ean"
-
-    # Check for EAN/UPC
-    if barcode_type in ("EAN13", "EAN8", "UPCA"):
-        if not validate_ean_checksum(data):
-            print(f"Warning: Invalid checksum for {data}", file=sys.stderr)
-            return False, ""
-        return True, "ean"
-
-    # Some barcodes encode EANs as other types
-    if barcode_type == "CODE128" and data.isascii() and data.isdigit() and len(data) in (8, 12, 13):
-        if not validate_ean_checksum(data):
-            print(f"Warning: Invalid checksum for {data}", file=sys.stderr)
-            return False, ""
-        return True, "ean"
-
-    return False, ""
-
-
-def is_ean(barcode_type: str, data: str) -> bool:
-    """Check if barcode is a valid product EAN/UPC that can be looked up. (Legacy)"""
-    can_lookup, _ = is_lookupable(barcode_type, data)
-    return can_lookup
 
 
 def format_for_inventory(barcode: dict, product: dict | None) -> str:

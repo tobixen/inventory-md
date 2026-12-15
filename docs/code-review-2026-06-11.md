@@ -10,6 +10,8 @@
 > `~/tingbok/TODO.md`), `sync_eans_to_inventory.py` as a CLI subcommand, and the
 > `parse` architectural split plus `--offline` that §4 left out of scope. Its
 > "no tests" half is done. This file is now a record, not a worklist.
+>
+> **2026-12-15:** the subcommand half is done too: `inventory-md sync-eans`.
 
 **Health snapshot:** 623 tests pass, `ruff check` is clean. Test coverage has grown
 enormously since the 2025-12 review (parser, CLI, config, vocabulary, ledger,

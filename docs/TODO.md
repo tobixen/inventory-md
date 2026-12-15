@@ -138,16 +138,15 @@ implementation": make `build_category_tree()` a documented offline fallback,
 prefer a served tree when one is available, and compare the two so a divergence
 is noticed.
 
-### `sync_eans_to_inventory.py` should be a CLI subcommand
+### ~~`sync_eans_to_inventory.py` should be a CLI subcommand~~ — done 2026-12-15
 
-`inventory-md sync-eans`. Photo scan → EAN extract → tingbok lookup → markdown
-insertion is a pipeline, not a one-off admin script, and the other three scripts
-of that weight (`find_expiring_items`, `lookup_items`, `check_quality`) have all
-graduated into the package.
-
-The tests it lacked in May exist now (`tests/test_sync_eans_to_inventory.py`),
-and the June round removed its duplicated barcode plumbing and section-scanning,
-so what is left is genuinely just the move.
+Now `inventory-md sync-eans` (module `inventory_md.sync_eans`); the script is a
+thin wrapper, like `find_expiring_items.py`. Decoding a photo moved along, into
+`inventory_md.photo_barcodes`, and the ISBN and "can this be looked up" checks
+into `inventory_md.barcodes`; `extract_barcodes.py` re-exports them. The
+product lookup now goes through the configured `tingbok.url` and its client-side
+cache, and new lines go after the container's own items, not into its last
+sub-container.
 
 ### ~~`parse` does much more than parse~~ — done 2026-12-10
 

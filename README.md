@@ -115,7 +115,7 @@ See also the [data design document](docs/DATA_DESIGN.md)
 
 The commands that read or edit an existing inventory — `parse`, `lookup`,
 `container`, `expiring`, `ean`, `vocabulary`, `shopping-list`, `add`, `edit`,
-`move` and `remove` — all find it the same way:
+`move`, `remove` and `sync-eans` — all find it the same way:
 
 1. `-d DIR` / `--directory DIR`, if given;
 2. otherwise the current directory, if it holds an inventory (an
@@ -172,6 +172,14 @@ If there is a wanted-items file (see above; `--wanted-items` names one explicitl
 
 With a tingbok configured, `parse` also resolves the inventory's categories and EANs against it and pushes EAN observations back (categories, and the item's name and one pack's size where tingbok has none — never an averaged `mass:600g/6`, never a price); over a slow link that can take minutes. `--no-push` skips the push. `--offline` sends nothing over the network at all, and nothing is pushed: EANs are looked up only in the client-side cache (`~/.cache/inventory-md/tingbok/`), whatever the age of the entries, and categories only in that cache and, where it is installed, the `tingbok` package itself. **The category hierarchy offline needs the `tingbok` package** (the `tingbok` extra): without it there is no cached copy of the category resolve, so an offline parse keeps the existing `vocabulary.json` rather than overwrite it with flat local entries, and says so.
 
+### `sync-eans` - Add the barcodes seen in photos
+
+```bash
+inventory-md sync-eans [-d <directory>] [--apply] [--container <ID>] [--no-lookup]
+```
+
+Scans `photos/<container-id>/` for barcodes and proposes an item line in that container for each valid EAN it does not hold yet according to `inventory.json`, named from tingbok (an unknown product gets a `tag:TODO` line). A dry run unless `--apply` is given. Needs the `barcode` extra (pyzbar and the system zbar library). See [docs/MAINTENANCE.md](docs/MAINTENANCE.md#barcode-sync).
+
 ### `serve` - Start web server
 
 ```bash
@@ -203,7 +211,7 @@ The `scripts/` directory contains various utilities:
 
 * `find_expiring_food.py` - List items expiring soon
 * `extract_barcodes.py` - Extract barcodes from photos
-* `sync_eans_to_inventory.py` - Look up EAN codes and add product info
+* `sync_eans_to_inventory.py` - Wrapper for `inventory-md sync-eans`, kept for existing paths
 * `generate_shopping_list.py` - Generate shopping list from wanted items
 * `check_quality.py` - Check inventory data quality
 * `analyze_inventory.py` - Analyze inventory statistics

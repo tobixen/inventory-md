@@ -231,6 +231,30 @@ def format_item_line(
     return "* " + " ".join(parts)
 
 
+def _first_list_sub_container(lines: list[str], begin: int, end: int) -> int | None:
+    """Index of the first bullet in ``lines[begin:end]`` that has items with an ID nested under it.
+
+    Such a bullet is a sub-container written as a nested list, by the same
+    test ``remove`` uses to refuse one.  Sub-bullets without an ID are details
+    of their item (a note, a receipt) and do not make it a container.  Only
+    bullets at the list's own level count.
+    """
+    base = None
+    for i in range(begin, end):
+        stripped = lines[i].lstrip()
+        if not stripped.startswith(("* ", "- ")):
+            continue
+        indent = len(lines[i]) - len(stripped)
+        if base is None:
+            base = indent
+        if indent != base:
+            continue
+        block_end = min(_parser.bullet_block_end(lines, i), end)
+        if any(_parser.item_line_id(line) for line in lines[i + 1 : block_end]):
+            return i
+    return None
+
+
 def insertion_index(lines: list[str], container_id: str) -> int:
     """Return the line index at which a new bullet should be spliced.
 
@@ -242,13 +266,19 @@ def insertion_index(lines: list[str], container_id: str) -> int:
     last sub-container, ``food2-lost``.  An ID-less heading stops it too: the
     parser treats one as a grouping header ("#### English children's books")
     whose items belong to the container, and a new item is not known to belong
-    to that group.  Raises :class:`ValueError` if the container is not found.
+    to that group.  Sub-containers written as a nested list (a bullet with
+    ``ID:`` items under it) end it the same way, so a new item goes before the
+    first of them; in a flat list it goes at the end.  Raises
+    :class:`ValueError` if the container is not found.
     """
     located = _parser.find_container_section(lines, container_id)
     if located is None:
         raise ValueError(f"Container ID:{container_id} not found")
     start, end, _level = located
     end = next((i for i in range(start + 1, end) if _parser._heading_level(lines[i])), end)
+    list_sub_container = _first_list_sub_container(lines, start + 1, end)
+    if list_sub_container is not None:
+        end = list_sub_container
 
     last_bullet = None
     for i in range(start + 1, end):
@@ -258,6 +288,10 @@ def insertion_index(lines: list[str], container_id: str) -> int:
 
     if last_bullet is not None:
         return last_bullet + 1
+    if list_sub_container is not None:
+        # No items of its own: right before the first sub-container, keeping the
+        # blank line above it where there is one, so the list stays tight.
+        return list_sub_container
     # No items yet, but a description: go after it (insert_lines keeps a blank
     # line between them), or markdown reads the text as part of the bullet.
     last_text = next((i for i in range(end - 1, start, -1) if lines[i].strip()), None)
@@ -274,10 +308,12 @@ def insertion_index(lines: list[str], container_id: str) -> int:
 def insert_item_line(lines: list[str], container_id: str, item_line: str) -> list[str]:
     """Return ``lines`` with ``item_line`` inserted into the named container.
 
-    The line is placed after the last existing list item in the container's
-    section, or immediately after the heading (and its blank line) if the
-    container has no items yet.  Raises :class:`ValueError` if the container is
-    not found.
+    The line goes after the container's own items: before its first
+    sub-heading, or before its first sub-container written as a nested list (a
+    bullet with items with an ID under it), and at the end of a flat list.
+    With no items of its own yet it goes after any description, or right after
+    the heading.  See :func:`insertion_index`.  Raises :class:`ValueError` if
+    the container is not found.
     """
     return insert_lines(lines, container_id, [item_line])
 

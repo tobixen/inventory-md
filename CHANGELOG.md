@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **`inventory-md sync-eans`** — what `scripts/sync_eans_to_inventory.py` did, as a subcommand: scan `photos/<container-id>/` for barcodes and propose an item line in that container for every valid EAN it does not hold yet according to `inventory.json`. Same options (`--apply`, `--container ID`, `--no-lookup`) and still a dry run by default, plus `-d DIR` like the other commands, and it works on a configured `inventory_file` of any name. The script survives as a thin wrapper. Differences: the product is now looked up through the configured `tingbok.url` and the client-side tingbok cache, where the script always asked tingbok.plann.no; when tingbok cannot be reached, the EAN is reported and skipped, so a later run adds it, where the script wrote it as an unknown product (`tag:TODO`); and a new line goes after the container's own items, where the script put it after the last item of its section, which for a container with sub-containers meant into the last of those. Decoding a photo now lives in the package too, as `inventory_md.photo_barcodes`, and the ISBN and lookupability checks in `inventory_md.barcodes`; `extract_barcodes.py` re-exports them.
+
+### Fixed
+- **`add`, `move` and `sync-eans` put a new item before sub-containers written as a nested list** — in a container whose sub-containers are bullets with `ID:` items nested under them, the item went after the last of those, where it reads as one more entry in the sub-container list. It now goes after the container's own items, before the first such bullet, as it already did before a sub-heading; in a flat list it still goes at the end. Sub-bullets without an ID are details of their item and do not count. An ID is recognised as the parser reads it, so `id:x` and `(ID:x)` count too, also when `move`, `edit` and `remove` look for an item.
+
 ## [v0.17.0] - 2026-12-14
 
 ### Added

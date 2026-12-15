@@ -667,3 +667,82 @@ def test_add_item_unknown_container_still_errors(temp_inventory: Path):
         name="Milk",
     )
     assert any("not found" in e for e in result.errors)
+
+
+_MD_NESTED_LIST = """# ID:shed Shed
+
+* ID:oil Engine oil
+* ID:shed-box1 Box 1
+  * ID:screws Screws
+  * ID:nails Nails
+* ID:shed-box2 Box 2
+  * ID:tape Tape
+
+# ID:garage Garage
+"""
+
+
+def test_insert_goes_before_the_first_nested_list_sub_container():
+    """Sub-containers written as a nested list: a new item goes before the first of them.
+
+    After the last bullet would put it after ``Box 2``'s contents, where it
+    reads as one more thing in the sub-container list.
+    """
+    lines = _MD_NESTED_LIST.splitlines()
+    new = additem.insert_item_line(lines, "shed", "* ID:rake Rake")
+    idx = new.index("* ID:rake Rake")
+    assert new[idx - 1] == "* ID:oil Engine oil"
+    assert new[idx + 1] == "* ID:shed-box1 Box 1"
+
+
+def test_insert_before_nested_list_sub_container_without_own_items():
+    lines = _MD_NESTED_LIST.replace("* ID:oil Engine oil\n", "").splitlines()
+    new = additem.insert_item_line(lines, "shed", "* ID:rake Rake")
+    idx = new.index("* ID:rake Rake")
+    assert new[idx + 1] == "* ID:shed-box1 Box 1"
+    assert new[idx - 1] == "", "not glued onto the heading"
+
+
+def test_insert_in_flat_list_goes_at_the_end_even_with_item_sub_bullets():
+    """Sub-bullets that are no ``ID:`` items are details of an item, not a sub-container."""
+    lines = """# ID:shed Shed
+
+* ID:drill Drill
+  * bought 2020, receipt in the folder
+* ID:saw Saw
+
+# ID:garage Garage
+""".splitlines()
+    new = additem.insert_item_line(lines, "shed", "* ID:rake Rake")
+    assert new[new.index("* ID:saw Saw") + 1] == "* ID:rake Rake"
+
+
+@pytest.mark.parametrize(
+    "child",
+    ["  * ID:screws Screws", "  * id:screws Screws", "  * Screws (ID:screws)"],
+    ids=["ID", "lower-case-id", "parenthesised"],
+)
+def test_nested_list_sub_container_follows_the_parser_id_rules(child: str):
+    """``id:x`` and ``(ID:x)`` are IDs to the parser, so they make a sub-container here too."""
+    lines = f"""# ID:shed Shed
+
+* ID:oil Engine oil
+* Box 1
+{child}
+""".splitlines()
+    new = additem.insert_item_line(lines, "shed", "* ID:rake Rake")
+    assert new[new.index("* ID:rake Rake") + 1] == "* Box 1"
+
+
+def test_insert_after_description_before_nested_list_leaves_no_extra_blank():
+    """desc / blank / NEW / blank / box would make the list loose."""
+    lines = """# ID:shed Shed
+
+The shed behind the house.
+
+* ID:shed-box1 Box 1
+  * ID:screws Screws
+""".splitlines()
+    new = additem.insert_item_line(lines, "shed", "* ID:rake Rake")
+    idx = new.index("* ID:rake Rake")
+    assert new[idx - 2 : idx + 2] == ["The shed behind the house.", "", "* ID:rake Rake", "* ID:shed-box1 Box 1"]

@@ -19,7 +19,6 @@ one of those as consumed too.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -39,9 +38,6 @@ class RemoveResult:
     from_container: str | None = None
     errors: list[str] = field(default_factory=list)
     written: bool = False
-
-
-_ID_TOKEN_RE = re.compile(r"(?:^|\s)ID:(\S+)")
 
 
 def _qty(line: str) -> float | str | None:
@@ -87,7 +83,7 @@ def remove_item(
     result.removed = lines[start:end]
     result.from_container = _moveitem.container_of_line(lines, start)
 
-    nested = [m.group(1) for line in lines[start + 1 : end] if (m := _ID_TOKEN_RE.search(_parser.split_note(line)[0]))]
+    nested = [nested_id for line in lines[start + 1 : end] if (nested_id := _parser.item_line_id(line))]
     if nested:
         result.errors.append(
             f"item ID:{item_id} contains other items ({', '.join(nested)}) — move or remove those first"

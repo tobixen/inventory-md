@@ -8,7 +8,7 @@ Regular maintenance helps keep your inventory searchable, organized, and useful.
 |------|-----------|----------------|
 | Run quality check | Weekly | `python scripts/check_quality.py` |
 | Full analysis | Monthly | `python scripts/analyze_inventory.py` |
-| Sync EANs from photos | Monthly | `scripts/sync_eans_to_inventory.py` |
+| Sync EANs from photos | Monthly | `inventory-md sync-eans` |
 | Process TODO items | As needed | Review items tagged `TODO` |
 | Add missing categories | Monthly | See [ADDING-ITEMS.md](ADDING-ITEMS.md) |
 | Review category coverage | Quarterly | Check unresolved labels in quality report |
@@ -81,33 +81,37 @@ During maintenance, ensure every item has at least a `category:` and an `ID:`. I
 
 ## Barcode Sync
 
-Photos may contain product barcodes (EAN/UPC/ISBN) that aren't yet recorded in inventory.md. The sync script scans all photo directories, extracts barcodes, and identifies missing EANs:
+Photos may contain product barcodes (EAN/UPC/ISBN) that aren't yet recorded in inventory.md. `inventory-md sync-eans` scans all photo directories, extracts barcodes, and identifies missing EANs:
 
 ```bash
 cd $INVENTORY_DIR
 
 # Dry-run: see what would be added
-~/inventory-md/scripts/sync_eans_to_inventory.py
+inventory-md sync-eans
 
 # Actually update inventory.md
-~/inventory-md/scripts/sync_eans_to_inventory.py --apply
+inventory-md sync-eans --apply
 
 # Process only a specific container
-~/inventory-md/scripts/sync_eans_to_inventory.py --container F-01
+inventory-md sync-eans --container F-01
 ```
 
-The script:
+`-d DIR` runs it on an inventory elsewhere, and `--no-lookup` skips tingbok.
+`scripts/sync_eans_to_inventory.py` still works, as a wrapper for the command.
+It needs the `barcode` extra (pyzbar, plus the system zbar library).
+
+The command:
 - Scans `photos/{container}/` directories for barcodes
 - Checks if each EAN exists in the corresponding container in inventory.json
-- Looks up unknown products in Open Food Facts
-- Adds missing items to inventory.md (with `--apply`)
+- Looks up unknown products in tingbok (the configured `tingbok.url`); a product tingbok does not know gets a `tag:TODO` line
+- Adds missing items to inventory.md (with `--apply`), after the container's own items
 
 After running with `--apply`, regenerate the JSON:
 ```bash
 inventory-md parse inventory.md
 ```
 
-Probably it's only needed to do this once - though it may be an idea to run the script on all the photos every now and then, to catch situations where the photos wasn't scanned during insertion, or perhaps improvements in the scanning algorithms.
+Probably it's only needed to do this once - though it may be an idea to run it on all the photos every now and then, to catch situations where the photos wasn't scanned during insertion, or perhaps improvements in the scanning algorithms.
 
 ---
 

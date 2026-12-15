@@ -581,6 +581,8 @@ class TestExtractTextOcrOriented:
 
 import extract_barcodes as eb  # noqa: E402
 
+from inventory_md import photo_barcodes  # noqa: E402  (where extract_barcodes() decodes)
+
 REAL_EAN = "5941132002140"
 PHANTOM_EAN = "2931532002140"
 
@@ -883,7 +885,7 @@ class TestExtractBarcodesCorroboration:
                 return [_FakeBarcode("EAN13", REAL_EAN), _FakeBarcode("EAN13", PHANTOM_EAN)]
             return [_FakeBarcode("EAN13", REAL_EAN)]
 
-        with patch.object(eb, "decode", fake_decode):
+        with patch.object(photo_barcodes, "decode", fake_decode):
             results = eb.extract_barcodes(path)
 
         by_data = {r["data"]: r for r in results}
@@ -896,7 +898,7 @@ class TestExtractBarcodesCorroboration:
         path = self._blank(tmp_path)
         seen = []
 
-        with patch.object(eb, "decode", lambda image: seen.append(image.size) or []):
+        with patch.object(photo_barcodes, "decode", lambda image: seen.append(image.size) or []):
             eb.extract_barcodes(path)
 
         assert len(set(seen)) > 1, "rescaling is what makes a second read independent"
@@ -909,7 +911,7 @@ class TestExtractBarcodesCorroboration:
             seen.append(image.size)
             return [_FakeBarcode("EAN13", REAL_EAN)]
 
-        with patch.object(eb, "decode", fake_decode):
+        with patch.object(photo_barcodes, "decode", fake_decode):
             results = eb.extract_barcodes(path, corroborate=False)
 
         assert len(seen) == 1
@@ -1102,7 +1104,7 @@ class TestReviewFixes:
             # The same code read twice per variant — two packs on the table.
             return [_FakeBarcode("EAN13", REAL_EAN), _FakeBarcode("EAN13", REAL_EAN)]
 
-        with patch.object(eb, "decode", fake_decode):
+        with patch.object(photo_barcodes, "decode", fake_decode):
             results = eb.extract_barcodes(path)
 
         assert len(results) == 1

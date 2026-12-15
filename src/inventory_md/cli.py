@@ -23,6 +23,7 @@ from . import (
     queries,
     removeitem,
     shopping_list,
+    sync_eans,
     vocabulary,
 )
 from ._version import __version__
@@ -1080,6 +1081,28 @@ Examples:
     ean_parser.add_argument("--json", "-j", action="store_true", help="Output as JSON")
     ean_parser.add_argument("--no-tingbok", action="store_true", help="Skip the tingbok lookup (inventory only)")
 
+    # Sync-eans command — EANs seen in container photos into inventory.md
+    sync_eans_parser = subparsers.add_parser(
+        "sync-eans",
+        help="Add the EANs seen in container photos to inventory.md (dry run unless --apply)",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Scans photos/<container-id>/ for barcodes, and proposes an item line in that
+container for each valid EAN it does not hold yet according to inventory.json
+(run `inventory-md parse` first). Products are named from tingbok; an unknown
+one gets a tag:TODO line. Writes nothing without --apply.
+
+Examples:
+  inventory-md sync-eans                    # show what would be added
+  inventory-md sync-eans --apply            # write it
+  inventory-md sync-eans --container F-01   # one container only
+        """,
+    )
+    _add_directory_arg(sync_eans_parser)
+    sync_eans_parser.add_argument("--apply", action="store_true", help="Update inventory.md (default: dry run)")
+    sync_eans_parser.add_argument("--container", metavar="ID", help="Only process the photos of this container")
+    sync_eans_parser.add_argument("--no-lookup", action="store_true", help="Skip the tingbok product lookup")
+
     # Update-template command
     update_parser = subparsers.add_parser("update-template", help="Update search.html to latest version")
     update_parser.add_argument("directory", type=Path, nargs="?", help="Target directory (default: current directory)")
@@ -1355,6 +1378,13 @@ Examples:
         )
     elif args.command == "ean":
         return ean_command(args, config)
+    elif args.command == "sync-eans":
+        return sync_eans.sync_eans_command(
+            _inventory_md(args, config),
+            apply=args.apply,
+            container=args.container,
+            tingbok_url=None if args.no_lookup else config.tingbok_url,
+        )
     elif args.command == "add":
         return add_item_command(args, config)
     elif args.command == "edit":

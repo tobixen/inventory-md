@@ -6,10 +6,10 @@ CLI. Two kinds live here, and the difference matters when something breaks:
 - **Standalone**: `analyze_inventory.py`, `export_tags.py`, `find-space-in-series.py`
   and `migrate-tags.py` read `inventory.json` (or `inventory.md`) with nothing
   but Python 3.10+.
-- **Not standalone**: `extract_barcodes.py` and `sync_eans_to_inventory.py` need
-  optional extras (pyzbar, Pillow, niquests; easyocr for OCR), and
-  `find_expiring_items.py` / `lookup_items.py` are thin wrappers that import the
-  installed `inventory_md` package.
+- **Not standalone**: `extract_barcodes.py` needs optional extras (pyzbar,
+  Pillow, niquests; easyocr for OCR) and the installed `inventory_md` package,
+  and `find_expiring_items.py`, `lookup_items.py` and
+  `sync_eans_to_inventory.py` are thin wrappers that import that package.
 
 `release.sh` is a maintainer tool (tag, push, update the AUR package), not an
 inventory script. Anything that graduated into the package is documented under
@@ -87,20 +87,6 @@ Reads barcodes, QR codes and (optionally) best-before dates off product photos.
 Needs `pyzbar` and `Pillow` (system `libzbar0`) plus `niquests`; `easyocr` for
 the OCR paths. `./extract_barcodes.py --help` documents the rest.
 
-### sync_eans_to_inventory.py
-
-Scans the photo directories, extracts barcodes, and adds the EANs that are
-missing from the matching container in `inventory.md`. Dry-run by default.
-
-```bash
-./sync_eans_to_inventory.py                   # show what would be added
-./sync_eans_to_inventory.py --apply           # write it
-./sync_eans_to_inventory.py --container F-01  # one container only
-```
-
-Same barcode dependencies as `extract_barcodes.py`, and it imports
-`inventory_md`, so the package must be installed.
-
 ### migrate-tags.py
 
 One-off migration from comma-separated tags to the hierarchical format, driven
@@ -166,7 +152,7 @@ python scripts/export_tags.py inventory.json --format csv | sort -t',' -k2 -nr >
 
 ## Graduated to the CLI
 
-Three things that used to be scripts in this directory are now part of the
+Four things that used to be scripts in this directory are now part of the
 package, so that other projects can depend on them by name rather than by path:
 
 | Was | Is now |
@@ -174,6 +160,7 @@ package, so that other projects can depend on them by name rather than by path:
 | `scripts/check_quality.py` | `inventory-md-check-quality` (module `inventory_md.check_quality`) |
 | `scripts/find_expiring_items.py` | `inventory-md expiring` — the script survives as a thin wrapper |
 | `scripts/lookup_items.py` | `inventory-md lookup` — likewise |
+| `scripts/sync_eans_to_inventory.py` | `inventory-md sync-eans` — likewise |
 
 `inventory-md-check-quality` is the data-quality gate. It takes an
 `inventory.json` path (default: `inventory.json` in the current directory) and

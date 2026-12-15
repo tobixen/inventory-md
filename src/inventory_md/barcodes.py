@@ -1,15 +1,18 @@
 """Barcode-number helpers shared by the CLI and the photo extractor.
 
-Nothing here touches images or the network — it is pure arithmetic and string
-handling over EAN/UPC numbers.  It lives in the package (rather than in
-``scripts/extract_barcodes.py``, where the checksum code originally sat) so
-``inventory-md ean`` and ``check_quality`` can use the same rules without
-importing the image-processing script.
+Nothing here touches images or the network — it is arithmetic and string
+handling over EAN/UPC/ISBN numbers (:func:`is_lookupable` also warns on stderr
+about a bad check digit).  It lives in the package (rather than in
+``scripts/extract_barcodes.py``, where this code originally sat) so
+``inventory-md ean``, ``inventory-md sync-eans`` and ``check_quality`` can use
+the same rules without importing the image-processing script.  Reading the
+codes off a photo is :mod:`inventory_md.photo_barcodes`.
 """
 
 from __future__ import annotations
 
 import re
+import sys
 
 # A shop-local article number is stored with a shop-name prefix so it cannot be
 # mistaken for a real GTIN — see docs/ADDING-ITEMS.md.  The prefix must start
@@ -194,3 +197,110 @@ def validate_upce_checksum(upce: str) -> bool:
     """Validate a UPC-E check digit by expanding to UPC-A first."""
     expanded = expand_upce(upce)
     return expanded is not None and validate_ean_checksum(expanded)
+
+
+def normalize_isbn(isbn: str) -> str:
+    """Remove hyphens and spaces from ISBN."""
+    return isbn.replace("-", "").replace(" ", "")
+
+
+def validate_isbn10_checksum(isbn: str) -> bool:
+    """Validate ISBN-10 check digit."""
+    if len(isbn) != 10:
+        return False
+
+    total = 0
+    for i, char in enumerate(isbn[:-1]):
+        if not char.isdigit():
+            return False
+        total += int(char) * (10 - i)
+
+    # Last digit can be 'X' (represents 10)
+    last = isbn[-1].upper()
+    if last == "X":
+        total += 10
+    elif last.isdigit():
+        total += int(last)
+    else:
+        return False
+
+    return total % 11 == 0
+
+
+def validate_isbn13_checksum(isbn: str) -> bool:
+    """Validate ISBN-13 check digit (same as EAN-13)."""
+    if len(isbn) != 13 or not isbn.isdigit():
+        return False
+    if not isbn.startswith(("978", "979")):
+        return False
+    return validate_ean_checksum(isbn)
+
+
+def is_isbn(data: str) -> bool:
+    """Check if a string is a valid ISBN-10 or ISBN-13."""
+    normalized = normalize_isbn(data)
+
+    if len(normalized) == 10:
+        return validate_isbn10_checksum(normalized)
+    elif len(normalized) == 13:
+        return validate_isbn13_checksum(normalized)
+    return False
+
+
+def isbn10_to_isbn13(isbn10: str) -> str:
+    """Convert ISBN-10 to ISBN-13."""
+    isbn10 = normalize_isbn(isbn10)
+    if len(isbn10) != 10:
+        return isbn10
+
+    # Add 978 prefix and recalculate check digit
+    base = "978" + isbn10[:-1]
+    digits = [int(d) for d in base]
+    total = sum(d * (1 if i % 2 == 0 else 3) for i, d in enumerate(digits))
+    check = (10 - (total % 10)) % 10
+    return base + str(check)
+
+
+def is_lookupable(barcode_type: str, data: str) -> tuple[bool, str]:
+    """
+    Check if barcode can be looked up online.
+
+    Returns (can_lookup, code_type) where code_type is 'ean', 'isbn', or ''.
+    """
+    # Check for ISBN first (ISBN-13 starts with 978/979)
+    normalized = normalize_isbn(data)
+    if len(normalized) == 13 and normalized.startswith(("978", "979")):
+        if validate_isbn13_checksum(normalized):
+            return True, "isbn"
+    if len(normalized) == 10 and validate_isbn10_checksum(normalized):
+        return True, "isbn"
+
+    # UPC-E's check digit covers the *expanded* UPC-A, not the eight characters
+    # as printed, so EAN-8 arithmetic rejects genuine reads.
+    if barcode_type == "UPCE":
+        if not validate_upce_checksum(data):
+            print(f"Warning: Invalid checksum for {data}", file=sys.stderr)
+            return False, ""
+        return True, "ean"
+
+    # Check for EAN/UPC
+    if barcode_type in ("EAN13", "EAN8", "UPCA"):
+        if not validate_ean_checksum(data):
+            print(f"Warning: Invalid checksum for {data}", file=sys.stderr)
+            return False, ""
+        return True, "ean"
+
+    # Some barcodes encode EANs as other types
+    if barcode_type == "CODE128" and data.isascii() and data.isdigit() and len(data) in (8, 12, 13):
+        if not validate_ean_checksum(data):
+            print(f"Warning: Invalid checksum for {data}", file=sys.stderr)
+            return False, ""
+        return True, "ean"
+
+    return False, ""
+
+
+def is_ean(barcode_type: str, data: str) -> bool:
+    """Check if barcode is a valid product EAN/UPC that can be looked up. (Legacy)"""
+    can_lookup, _ = is_lookupable(barcode_type, data)
+    return can_lookup

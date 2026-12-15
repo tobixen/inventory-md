@@ -1595,6 +1595,7 @@ def lookup_ean_via_tingbok(
     tingbok_url: str,
     session: niquests.Session | None = None,
     cache_dir: Path | None = None,
+    raise_unavailable: bool = False,
 ) -> dict | None:
     """Look up a product by EAN via the tingbok service.
 
@@ -1616,6 +1617,9 @@ def lookup_ean_via_tingbok(
         session:     Optional niquests.Session to reuse (enables HTTP/2 multiplexing).
         cache_dir:   Directory for the client-side EAN cache.  Pass ``None``
                      to disable caching (default).
+        raise_unavailable: Raise :class:`TingbokUnavailableError` when tingbok
+                     gives no answer, instead of returning ``None`` as for an
+                     unknown product.
 
     Returns:
         Product dict with keys ``ean``, ``name``, ``brand``, ``quantity``,
@@ -1637,6 +1641,8 @@ def lookup_ean_via_tingbok(
     try:
         data = fetch_ean_from_tingbok(ean, tingbok_url, session=session)
     except TingbokUnavailableError as exc:
+        if raise_unavailable:
+            raise
         logger.debug("EAN lookup failed for %s: %s", ean, exc)
         return None
 

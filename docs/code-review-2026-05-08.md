@@ -8,6 +8,9 @@
 > it by name. The `vocabulary.py` duplication and `sync_eans_to_inventory.py` are
 > in `docs/TODO.md`; the ancestors endpoint and the rest of what tingbok must
 > serve first are in `~/tingbok/TODO.md`.
+>
+> **2026-12-15:** `sync_eans_to_inventory.py` is now `inventory-md sync-eans`;
+> the script survives as a thin wrapper.
 
 ## Separation of concerns: mostly good, with one big blur
 
