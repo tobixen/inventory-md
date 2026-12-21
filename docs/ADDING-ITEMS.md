@@ -147,7 +147,9 @@ those candidates by eye — resolve it with `inventory-md ean` on each.
 A `tag:TODO -- barcode-like pattern detected, but nothing decoded` block means
 the photo has a barcode that zbar could not read at all (torn, occluded,
 blurred, or missing the quiet zone). Read the digits by hand and use
-`inventory-md ean`.
+`inventory-md ean`. Only EAN/UPC barcodes are spotted, and not one blurred so
+far that its thin bars merge, so no such block does not prove the photo has no
+barcode.
 
 If tingbok returns "not found" (it found nothing and OFF has nothing either), the
 product is new: add it to the inventory now (above), and consider contributing it

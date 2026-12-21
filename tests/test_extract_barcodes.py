@@ -924,6 +924,42 @@ class TestExtractBarcodesCorroboration:
         assert eb.extract_barcodes(path) == []
 
 
+# EAN-13 digit encodings as module strings (1 = bar); see GS1 General Specs.
+_EAN_L = ["0001101", "0011001", "0010011", "0111101", "0100011", "0110001", "0101111", "0111011", "0110111", "0001011"]
+_EAN_G = ["".join("1" if c == "0" else "0" for c in code)[::-1] for code in _EAN_L]
+_EAN_R = ["".join("1" if c == "0" else "0" for c in code) for code in _EAN_L]
+_EAN13_PARITY = ["LLLLLL", "LLGLGG", "LLGGLG", "LLGGGL", "LGLLGG", "LGGLLG", "LGGGLL", "LGLGLG", "LGLGGL", "LGGLGL"]
+
+
+def _ean_modules(code: str) -> str:
+    """The bar/space module string of an EAN-13 or EAN-8, guards included."""
+    digits = [int(c) for c in code]
+    if len(digits) == 13:
+        parity, left, right = _EAN13_PARITY[digits[0]], digits[1:7], digits[7:]
+    else:
+        parity, left, right = "LLLL", digits[:4], digits[4:]
+    out = "101"
+    out += "".join((_EAN_L if p == "L" else _EAN_G)[d] for p, d in zip(parity, left, strict=True))
+    out += "01010"
+    out += "".join(_EAN_R[d] for d in right)
+    return out + "101"
+
+
+def _draw_modules(modules: str, path: Path, module_px: int = 3, quiet: int = 11, height: int = 180) -> Path:
+    from PIL import Image as PILImage
+    from PIL import ImageDraw
+
+    width = (len(modules) + 2 * quiet) * module_px
+    img = PILImage.new("L", (width, height + 60), "white")
+    draw = ImageDraw.Draw(img)
+    for i, bit in enumerate(modules):
+        if bit == "1":
+            x = (quiet + i) * module_px
+            draw.rectangle([x, 30, x + module_px - 1, 30 + height], fill="black")
+    img.save(path)
+    return path
+
+
 class TestUndecodedBarcodeDetection:
     """Second specimen: a torn diving-mask label whose quiet zone is gone.
 
@@ -931,10 +967,51 @@ class TestUndecodedBarcodeDetection:
     We cannot diagnose *which* defect it is, but silence is the worst answer —
     detecting that a barcode-like pattern is present lets the run flag the
     photo instead of dropping it.
+
+    What makes a barcode a barcode is its structure — the ``101`` guards at
+    both ends and ``01010`` in the middle, at one module width, with digits
+    seven modules wide in between — not the mere presence of stripes: a
+    charcoal bag's decorative stripes and a receipt's ``#####`` separator
+    rows were flagged just as eagerly as real barcodes.
     """
+
+    EAN13 = "3800207823016"  # the blurred yoghurt label from the motivating photo set
+    EAN8 = "96385074"
+
+    def test_detects_an_ean13(self, tmp_path):
+        path = _draw_modules(_ean_modules(self.EAN13), tmp_path / "ean13.png")
+        assert eb.looks_like_undecoded_barcode(path) is True
+
+    def test_detects_an_ean8(self, tmp_path):
+        path = _draw_modules(_ean_modules(self.EAN8), tmp_path / "ean8.png")
+        assert eb.looks_like_undecoded_barcode(path) is True
+
+    def test_detects_a_sideways_barcode(self, tmp_path):
+        """Bars lying horizontally, as in a photo taken with the phone turned."""
+        from PIL import Image as PILImage
+
+        path = _draw_modules(_ean_modules(self.EAN13), tmp_path / "ean13.png")
+        PILImage.open(path).transpose(PILImage.Transpose.ROTATE_90).save(path)
+        assert eb.looks_like_undecoded_barcode(path) is True
+
+    def test_detects_a_barcode_with_no_quiet_zone_slightly_blurred(self, tmp_path):
+        """The diving-mask case: label torn flush with the last bar."""
+        from PIL import Image as PILImage
+        from PIL import ImageFilter
+
+        path = _draw_modules(_ean_modules(self.EAN13), tmp_path / "torn.png", quiet=0)
+        PILImage.open(path).filter(ImageFilter.GaussianBlur(1)).save(path)
+        assert eb.looks_like_undecoded_barcode(path) is True
+
+    def test_detects_half_a_barcode(self, tmp_path):
+        """Torn through the middle: the start guard, six digits and the centre guard remain."""
+        modules = _ean_modules(self.EAN13)[:50]
+        path = _draw_modules(modules, tmp_path / "half.png")
+        assert eb.looks_like_undecoded_barcode(path) is True
 
     @staticmethod
     def _stripes(path: Path) -> Path:
+        """Irregular full-height stripes, like the charcoal bag's artwork."""
         from PIL import Image as PILImage
         from PIL import ImageDraw
 
@@ -951,6 +1028,39 @@ class TestUndecodedBarcodeDetection:
         img.save(path)
         return path
 
+    def test_decorative_stripes_are_not_flagged(self, tmp_path):
+        assert eb.looks_like_undecoded_barcode(self._stripes(tmp_path / "stripes.png")) is False
+
+    def test_regular_grille_is_not_flagged(self, tmp_path):
+        """Evenly spaced bars (a grille, a striped shirt): equal runs never fit the 95-module/59-run proportions."""
+        from PIL import Image as PILImage
+        from PIL import ImageDraw
+
+        img = PILImage.new("L", (600, 300), "white")
+        draw = ImageDraw.Draw(img)
+        for x in range(20, 580, 8):
+            draw.rectangle([x, 40, x + 3, 260], fill="black")
+        path = tmp_path / "grille.png"
+        img.save(path)
+        assert eb.looks_like_undecoded_barcode(path) is False
+
+    def test_receipt_hash_rows_are_not_flagged(self, tmp_path):
+        """A receipt's ``#####`` separator rows: vertically coherent, but not a barcode."""
+        from PIL import Image as PILImage
+        from PIL import ImageDraw
+
+        img = PILImage.new("L", (700, 260), "white")
+        draw = ImageDraw.Draw(img)
+        top = 50
+        for x in range(10, 680, 20):  # one '#' per 20 px: two strokes, two crossbars
+            draw.rectangle([x + 4, top, x + 6, top + 160], fill="black")
+            draw.rectangle([x + 12, top, x + 14, top + 160], fill="black")
+            draw.rectangle([x, top + 55, x + 18, top + 59], fill="black")
+            draw.rectangle([x, top + 105, x + 18, top + 109], fill="black")
+        path = tmp_path / "receipt.png"
+        img.save(path)
+        assert eb.looks_like_undecoded_barcode(path) is False
+
     @staticmethod
     def _texty(path: Path) -> Path:
         from PIL import Image as PILImage
@@ -966,9 +1076,6 @@ class TestUndecodedBarcodeDetection:
                     draw.rectangle([col, row, col + 5, row + 8], fill="black")
         img.save(path)
         return path
-
-    def test_detects_a_barcode_like_pattern(self, tmp_path):
-        assert eb.looks_like_undecoded_barcode(self._stripes(tmp_path / "bars.png")) is True
 
     def test_blank_image_is_not_flagged(self, tmp_path):
         from PIL import Image as PILImage

@@ -192,34 +192,39 @@ real error into a string. The bare `except:` forms are gone.
 
 ## Barcode and best-before extraction from photos
 
-### The undecoded-barcode heuristic is about half false positives
+### The undecoded-barcode check misses a barcode blurred past its thin bars
 
 `looks_like_undecoded_barcode()` flags a photo that decoded to nothing but holds
-a barcode-like pattern, so a photo whose barcode is torn or blurred is not
-silently dropped. It fires on **15 of 47 photos** from the 2026-07-24/25 set, and
-a hand-labelled sample of 6 came out roughly half false.
+a barcode, so a photo whose barcode is torn or damaged is not silently dropped.
+It used to look for stripes (rows busy and near-identical to their neighbours),
+which mostly fired falsely (figures below): a charcoal bag's decorative stripes (`IMG_20260710_162936.jpg`), a
+Billa receipt's `#####` separator rows (`IMG_20260724_174109.jpg`, so every
+shopping trip), and on landscapes, trees and power lines. Run-length statistics
+did not help either (modal-run fraction, distinct-run count and mean run width
+all overlap between barcode and noise) — don't retry that.
 
-* True positives: both diving-mask shots (`IMG_20260725_0106*.jpg`, label torn
-  through the quiet zone), and `IMG_20260715_123241.jpg` — a blurred sideways
-  yoghurt label whose `3800207823016` is legible to a human and invisible to
-  zbar. Exactly the case the flag exists for.
-* False positives: `IMG_20260710_162936.jpg`, a charcoal bag whose artwork has
-  decorative vertical stripes; and `IMG_20260724_174109.jpg`, a Billa receipt,
-  whose `#####` separator rows are as vertically coherent as any barcode. Every
-  shopping trip photographs a receipt, so that one fires every time.
+It now looks for the EAN/UPC structure instead: `101` guards, digits seven
+modules wide, the `01010` centre guard, at one module width, on two
+neighbouring scanlines, along rows and columns. Measured on the photos, not in
+the repo since they are private:
 
-What the heuristic actually separates is "busy striped region" from "blank or
-plain", not "barcode" from "other striped things".
+* all 74 photos of 2026-07-24/25: flagged 4, all real barcodes (the diving-mask
+  label `IMG_20260725_010632.jpg`, plus three zbar does read); the stripe check
+  flagged 38 of the 70 it would run on, 37 of them false.  The "second
+  diving-mask shot" counted as a true positive before, `IMG_20260725_010619.jpg`,
+  is a receipt with a QR code; the new check rightly leaves it out;
+* 71 photos zbar reads an EAN from: 69 flagged (stripe check 47); the two
+  missed show a barcode small in a cluttered frame;
+* 9 earlier `NO_DECODE` photos: the 4 without a barcode are no longer flagged,
+  4 crumpled or bent barcodes still are, and one with a barcode cut off at the
+  frame edge is not.
 
-**Negative result, don't retry:** run-length periodicity does not discriminate.
-Barcode bars were expected to be aperiodic (widths 1–4 modules) and `#####` rows
-regular, but over the labelled sample the modal-run fraction (0.21–0.32 barcode
-vs 0.21–0.57 noise), distinct-run count (11–13 vs 8–12) and mean run width
-(3.5–5.6 vs 2.5–5.2) all overlap — the charcoal bag is statistically
-indistinguishable from the real barcode. A useful test probably has to be
-structural rather than statistical: look for the EAN guard pattern (`101` …
-`01010` … `101`) at a plausible module width, which is what actually makes a
-barcode a barcode.
+Still missed: `IMG_20260715_123241.jpg`, a sideways yoghurt label blurred until
+only ~40 of the 59 bar/space edges remain — `3800207823016` is legible to a
+human, but no scanline holds the structure. Catching that needs a different
+signal; the likeliest is OCR of a 13-digit run with a valid check digit next to
+a stripy region, which only runs when OCR is enabled. Also out of scope:
+symbologies other than EAN/UPC (Code 128, ITF on cartons).
 
 ### Best-before OCR is not reliable enough to skip reading photos
 

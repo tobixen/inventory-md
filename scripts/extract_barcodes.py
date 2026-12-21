@@ -367,14 +367,128 @@ def resolve_candidates(candidates: list[dict], resolver=None) -> list[dict]:
     return annotated
 
 
-# Thresholds for the "there is a barcode here I could not read" heuristic.
-# A barcode band is (a) busy along each row and (b) near-identical from one row
-# to the next, because the bars run the full height of the symbol. Text is busy
-# too, but loses that vertical coherence every few rows.
-_STRIPE_MIN_TRANSITIONS = 20
-_STRIPE_MIN_ROWS = 20
-_STRIPE_ROW_AGREEMENT = 0.9
-_STRIPE_ANALYSIS_SIZE = 512
+# The "there is a barcode here I could not read" check looks for the structure
+# of an EAN/UPC symbol along a scanline: a ``101`` guard, digits seven modules
+# wide, the ``01010`` centre guard, more digits and the closing ``101``, all at
+# one module width.  Stripe statistics (busy, vertically coherent rows) cannot
+# tell a barcode from a receipt's ``#####`` rows or a bag's decorative stripes;
+# this structure can.  See docs/TODO.md for the evaluation.
+#
+# Widths are compared as edge-to-similar-edge distances (bar + following space,
+# space + following bar), the way decoders do it, because those do not change
+# when ink spread or the binarisation threshold widens every bar at the expense
+# of its spaces.  Each EAN digit is four runs of 1-4 modules totalling 7.
+_EAN_DIGIT_WIDTHS = ("3211", "2221", "2122", "1411", "1132", "1231", "1114", "1312", "1213", "3112")
+# Right-hand (R) digits have the left-hand (L) widths, G digits the reversed
+# ones; reading a symbol backwards also reverses them.  So: L widths plus their
+# reversals, as (first + second, second + third) pairs.
+_EAN_DIGIT_PAIRS = tuple(
+    sorted(
+        {(int(w[0]) + int(w[1]), int(w[1]) + int(w[2])) for w in _EAN_DIGIT_WIDTHS}
+        | {(int(w[3]) + int(w[2]), int(w[2]) + int(w[1])) for w in _EAN_DIGIT_WIDTHS}
+    )
+)
+# Symbol layouts: (starts on a bar, tokens).  "D" is a digit, "Gn" a guard of
+# n one-module runs.  A half symbol (start guard, six digits, centre guard — or
+# that read backwards) still counts, so a label torn through the middle is
+# caught; it also covers UPC-E, whose end guard starts like a centre guard.  A
+# half stops at the centre guard's last bar ("G4"): the space after it runs
+# into whatever is beyond the tear.
+_EAN_LAYOUTS = (
+    (True, ("G3",) + ("D",) * 6 + ("G5",) + ("D",) * 6 + ("G3",)),  # EAN-13, UPC-A
+    (True, ("G3",) + ("D",) * 4 + ("G5",) + ("D",) * 4 + ("G3",)),  # EAN-8
+    (True, ("G3",) + ("D",) * 6 + ("G4",)),  # a half, guard first
+    (True, ("G4",) + ("D",) * 6 + ("G3",)),  # a half, centre guard first
+)
+_EAN_ANALYSIS_SIZE = 1280  # longest side, px; smaller loses small barcodes in a shelf photo
+_EAN_ROW_AVERAGE = 6  # scanlines averaged together: bars are coherent, print speckle is not
+_EAN_DARK_OFFSET = 6  # grey levels below the local mean that count as bar
+_EAN_MIN_MODULE = 2.0  # px; thinner is noise after the 3-px median filter
+_EAN_GUARD_PAIR = (1.4, 2.6)  # modules; a guard's bar+space is 2
+_EAN_DIGIT_TOTAL = (5.5, 8.5)  # modules; a digit is 7
+_EAN_DIGIT_ERROR = 0.9  # summed modules off the nearest digit's pair
+
+
+def _layout_shape(tokens: tuple[str, ...]) -> tuple[int, int]:
+    """(runs, modules) of a layout."""
+    runs = sum(4 if t == "D" else int(t[1]) for t in tokens)
+    modules = sum(7 if t == "D" else int(t[1]) for t in tokens)
+    return runs, modules
+
+
+def _ean_digit_fits(runs: list[int], module: float) -> bool:
+    total = sum(runs)
+    if not _EAN_DIGIT_TOTAL[0] * module <= total <= _EAN_DIGIT_TOTAL[1] * module:
+        return False
+    a, b, c, _ = (7 * r / total for r in runs)
+    return min(abs(a + b - p) + abs(b + c - q) for p, q in _EAN_DIGIT_PAIRS) <= _EAN_DIGIT_ERROR
+
+
+def _window_matches(window: list[int], tokens: tuple[str, ...], module: float) -> bool:
+    lo, hi = _EAN_GUARD_PAIR[0] * module, _EAN_GUARD_PAIR[1] * module
+    j = 0
+    for token in tokens:
+        if token == "D":
+            if not _ean_digit_fits(window[j : j + 4], module):
+                return False
+            j += 4
+        else:
+            guard = window[j : j + int(token[1])]
+            if not all(lo <= guard[k] + guard[k + 1] <= hi for k in range(len(guard) - 1)):
+                return False
+            j += len(guard)
+    return True
+
+
+def ean_structure_in_runs(widths: list[int], first_is_bar: bool) -> bool:
+    """True if some stretch of a scanline's run widths is laid out like an EAN/UPC symbol.
+
+    ``widths`` are the lengths of alternating bar and space runs along one
+    scanline, ``first_is_bar`` the colour of the first.  Digits are only checked
+    for being *a* digit, not decoded, so a symbol too damaged for zbar still
+    matches as long as its bars are where an EAN's bars go.
+    """
+    for starts_on_bar, tokens in _EAN_LAYOUTS:
+        n_runs, n_modules = _layout_shape(tokens)
+        for i in range(len(widths) - n_runs + 1):
+            if (first_is_bar == (i % 2 == 0)) != starts_on_bar:
+                continue
+            window = widths[i : i + n_runs]
+            module = sum(window) / n_modules
+            if module >= _EAN_MIN_MODULE and _window_matches(window, tokens, module):
+                return True
+    return False
+
+
+def _has_ean_scanlines(img: "Image.Image") -> bool:
+    """True if two neighbouring (averaged) rows of ``img`` both hold an EAN/UPC structure.
+
+    Bars run the full height of a symbol, so a real one matches on adjacent
+    scanlines.  A lone match is a fluke: text, or the blurred top edge of a
+    patch of stripes, where the binarisation leaves odd run widths.
+    """
+    from itertools import groupby
+
+    from PIL import ImageChops, ImageFilter
+
+    width, height = img.size
+    img = img.resize((width, max(1, height // _EAN_ROW_AVERAGE)), Image.Resampling.BOX)
+    # Bar = clearly darker than the local mean, which follows uneven lighting
+    # across a label; the median filter removes single-pixel specks.
+    local_mean = img.filter(ImageFilter.BoxBlur(max(4, _EAN_ANALYSIS_SIZE // 64)))
+    bars = ImageChops.subtract(local_mean, img).point(lambda v: 255 if v > _EAN_DARK_OFFSET else 0)
+    bars = bars.filter(ImageFilter.MedianFilter(3))
+
+    data = bars.tobytes()
+    previous = False
+    for y in range(bars.size[1]):
+        runs = [(value, len(list(group))) for value, group in groupby(data[y * width : (y + 1) * width])]
+        # 24 runs: fewer than the smallest layout, so not worth matching
+        current = len(runs) >= 24 and ean_structure_in_runs([n for _, n in runs], runs[0][0] == 255)
+        if current and previous:
+            return True
+        previous = current
+    return False
 
 
 def looks_like_undecoded_barcode(image_path: Path) -> bool:
@@ -387,7 +501,10 @@ def looks_like_undecoded_barcode(image_path: Path) -> bool:
     answer there, because the photo then looks like it simply had no barcode.
 
     This detects *presence*, not the specific defect: a hit means "damaged,
-    occluded, blurred, or missing quiet zone — go look", not "quiet zone torn".
+    occluded, missing quiet zone — go look", not "quiet zone torn".  It looks
+    for the EAN/UPC guard-and-digit structure along rows and columns (see
+    :func:`ean_structure_in_runs`), so a barcode blurred until its thinnest bars
+    merge is *not* caught, and neither is a non-EAN symbology.
     """
     if not HAS_BARCODE_DEPS:
         return False
@@ -398,31 +515,10 @@ def looks_like_undecoded_barcode(image_path: Path) -> bool:
     except Exception:
         return False
 
-    img.thumbnail((_STRIPE_ANALYSIS_SIZE, _STRIPE_ANALYSIS_SIZE))
-    width, height = img.size
-    if width < 40 or height < _STRIPE_MIN_ROWS:
-        return False
-
-    pixels = ImageOps.autocontrast(img).load()
-
-    run = 0
-    previous: list[int] | None = None
-    for y in range(height):
-        row = [1 if pixels[x, y] > 127 else 0 for x in range(width)]
-        transitions = sum(1 for x in range(1, width) if row[x] != row[x - 1])
-        if transitions < _STRIPE_MIN_TRANSITIONS:
-            run, previous = 0, None
-            continue
-        if previous is None:
-            run = 1
-        else:
-            agreement = sum(1 for x in range(width) if row[x] == previous[x]) / width
-            run = run + 1 if agreement >= _STRIPE_ROW_AGREEMENT else 1
-        if run >= _STRIPE_MIN_ROWS:
-            return True
-        previous = row
-
-    return False
+    img.thumbnail((_EAN_ANALYSIS_SIZE, _EAN_ANALYSIS_SIZE))
+    img = ImageOps.autocontrast(img)
+    # bars upright, then lying down
+    return _has_ean_scanlines(img) or _has_ean_scanlines(img.transpose(Image.Transpose.ROTATE_90))
 
 
 def get_ocr_reader(languages: list[str] | None = None) -> "easyocr.Reader | None":
