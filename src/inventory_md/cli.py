@@ -844,9 +844,15 @@ Examples:
   inventory-md expiring --all              # all items with a best-before date
   inventory-md expiring --before 2026-06   # items expiring before June 2026
   inventory-md expiring --category rice --all   # all rice packets, by expiry
+  inventory-md expiring --container food4 --before 2027-01   # in food4 and all below it
+  inventory-md expiring -C food4 -C fridge --limit 5         # first 5 to expire in either
+  inventory-md expiring -C food4 --no-children               # expired, in food4 itself only
 
 Note: --category matches the item's category metadata (hierarchy-aware via
 vocabulary.json), not its ID. Items not tagged with the category are not shown.
+
+Note: --container includes sub-containers at every level (kitchen > fridge >
+drawer), whereas the 'container' command lists only the direct ones.
         """,
     )
     _add_json_location_args(expiring_parser)
@@ -857,6 +863,18 @@ vocabulary.json), not its ID. Items not tagged with the category are not shown.
         type=str,
         metavar="CATEGORY",
         help="Only show items in this category or a descendant of it (e.g. rice)",
+    )
+    expiring_parser.add_argument(
+        "--container",
+        "-C",
+        action="append",
+        default=[],
+        dest="containers",
+        metavar="ID",
+        help="Only show items in this container and all its sub-containers, at any depth (repeatable)",
+    )
+    expiring_parser.add_argument(
+        "--no-children", action="store_true", help="With --container, leave out the sub-containers"
     )
     expiring_parser.add_argument("--limit", type=int, help="Show top N items sorted by expiry (no date filtering)")
     expiring_parser.add_argument(
@@ -898,7 +916,8 @@ Examples:
         epilog="""
 Inspect a container's contents from the parsed inventory.json, rather than
 grepping inventory.md. By default direct sub-containers are included, so e.g.
-'container pantry' also lists what is in 'pantry-fridge'.
+'container pantry' also lists what is in 'pantry-fridge', but not what is in a
+sub-container of that. ('expiring --container' does include every level.)
 
 Examples:
   inventory-md container pantry
@@ -1359,6 +1378,8 @@ Examples:
     elif args.command == "shopping-list":
         return shopping_list_command(args, config)
     elif args.command == "expiring":
+        if args.no_children and not args.containers:
+            expiring_parser.error("--no-children needs --container")
         return queries.expiring_command(
             _resolve_json_path(args, config),
             food_only=args.food,
@@ -1367,6 +1388,8 @@ Examples:
             before=args.before,
             show_all=args.all,
             lang=config.lang or "en",
+            containers=args.containers,
+            include_children=not args.no_children,
         )
     elif args.command == "lookup":
         return queries.lookup_command(_resolve_json_path(args, config), args.ids, args.matches)

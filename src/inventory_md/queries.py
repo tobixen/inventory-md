@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -33,6 +33,37 @@ def iter_items(data: dict) -> Iterator[tuple[dict, str, str, str]]:
         location = f"{container_id}, {parent_id}" if parent_id else container_id
         for item in container.get("items", []):
             yield item, container_id, parent_id, location
+
+
+def _restrict_to_containers(
+    data: dict, container_ids: Collection[str], include_children: bool = True, recursive: bool = False
+) -> dict:
+    """``data`` with only the containers named, and with ``include_children`` their sub-containers.
+
+    Direct sub-containers only, or with ``recursive`` those at any depth.  IDs are
+    compared exactly.  Containers sharing an ID are told apart by their own parent;
+    one whose *parent* ID is shared counts as below each container with that ID.
+    Each container is taken once, so a parent cycle ends.
+    """
+    containers = data.get("containers", []) or []
+    selected = {i for i, c in enumerate(containers) if c.get("id", "unknown") in container_ids}
+    parents = set(container_ids) if include_children else set()
+    while parents:
+        found = {i for i, c in enumerate(containers) if c.get("parent", "") in parents} - selected
+        selected |= found
+        parents = {containers[i].get("id", "unknown") for i in found} if recursive else set()
+    return {**data, "containers": [c for i, c in enumerate(containers) if i in selected]}
+
+
+def _report_unknown_containers(inventory_path: Path, container_ids: Collection[str]) -> bool:
+    """Print an error for each of ``container_ids`` not in the inventory; True if there were any."""
+    with open(inventory_path, encoding="utf-8") as f:
+        data = json.load(f)
+    known = {c.get("id") for c in data.get("containers", [])}
+    unknown = [cid for cid in container_ids if cid not in known]
+    for cid in unknown:
+        print(f"Error: no container with id {cid!r}", file=sys.stderr)
+    return bool(unknown)
 
 
 def normalize_bb(bb: str | None) -> str | None:
@@ -110,6 +141,8 @@ def find_expiring_items(
     food_only: bool = False,
     category: str | None = None,
     lang: str = "en",
+    containers: Collection[str] = (),
+    include_children: bool = True,
 ) -> list[dict[str, Any]]:
     """Return items that have a best-before date, sorted oldest-first.
 
@@ -117,11 +150,15 @@ def find_expiring_items(
     Items with a malformed best-before date are skipped (a warning is printed).
     ``food_only`` restricts to the food hierarchy; ``category`` restricts to a single
     category (and its descendants). Both use ``vocabulary.json`` when present.
+    ``containers`` restricts to those container ids and, with ``include_children``,
+    their sub-containers at any depth; empty means everywhere.
     """
     with open(inventory_path, encoding="utf-8") as f:
         data = json.load(f)
 
     concepts = _load_food_vocabulary(inventory_path) if (food_only or category) else {}
+    if containers:
+        data = _restrict_to_containers(data, containers, include_children, recursive=True)
     today = date.today()
     items: list[dict[str, Any]] = []
 
@@ -241,6 +278,7 @@ def container_items(
     With ``include_children`` (default), items in direct sub-containers (those
     whose ``parent`` is ``container_id``) are included too, so inspecting a
     location group like ``pantry`` also surfaces what is in ``pantry-fridge``.
+    Deeper levels are not, unlike in :func:`find_expiring_items`.
 
     Each dict has: id, name, container, location, bb. Returns an empty list for an
     unknown container id.
@@ -249,18 +287,17 @@ def container_items(
         data = json.load(f)
 
     results: list[dict[str, Any]] = []
-    for item, c_id, parent_id, location in iter_items(data):
-        if c_id == container_id or (include_children and parent_id == container_id):
-            name = item_text(item)
-            results.append(
-                {
-                    "id": item.get("id") or name[:20],
-                    "name": name,
-                    "container": c_id,
-                    "location": location,
-                    "bb": item.get("metadata", {}).get("bb"),
-                }
-            )
+    for item, c_id, _parent_id, location in iter_items(_restrict_to_containers(data, [container_id], include_children)):
+        name = item_text(item)
+        results.append(
+            {
+                "id": item.get("id") or name[:20],
+                "name": name,
+                "container": c_id,
+                "location": location,
+                "bb": item.get("metadata", {}).get("bb"),
+            }
+        )
     return results
 
 
@@ -339,6 +376,8 @@ def expiring_command(
     before: str | None = None,
     show_all: bool = False,
     lang: str = "en",
+    containers: Collection[str] = (),
+    include_children: bool = True,
 ) -> int:
     """Implement ``inventory-md expiring``."""
     if not inventory_path.exists():
@@ -346,7 +385,17 @@ def expiring_command(
         print("Run: inventory-md parse inventory.md", file=sys.stderr)
         return 1
 
-    items = find_expiring_items(inventory_path, food_only=food_only, category=category, lang=lang)
+    if containers and _report_unknown_containers(inventory_path, containers):
+        return 1
+
+    items = find_expiring_items(
+        inventory_path,
+        food_only=food_only,
+        category=category,
+        lang=lang,
+        containers=containers,
+        include_children=include_children,
+    )
     items = filter_expiring(items, before=before, limit=limit, show_all=show_all)
 
     if not items:
@@ -388,11 +437,7 @@ def container_command(
         print("Run: inventory-md parse inventory.md", file=sys.stderr)
         return 1
 
-    with open(inventory_path, encoding="utf-8") as f:
-        data = json.load(f)
-    known = {c.get("id") for c in data.get("containers", [])}
-    if container_id not in known:
-        print(f"Error: no container with id {container_id!r}", file=sys.stderr)
+    if _report_unknown_containers(inventory_path, [container_id]):
         return 1
 
     results = container_items(inventory_path, container_id, include_children=include_children)

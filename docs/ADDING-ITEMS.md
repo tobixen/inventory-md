@@ -350,7 +350,13 @@ inventory-md expiring --limit 10  # top 10 soonest to expire
 inventory-md expiring --before 2026-06
 inventory-md expiring --food      # food only (uses vocabulary.json)
 inventory-md expiring --all       # everything with a best-before date
+inventory-md expiring --container food4 --before 2027-01  # in food4 and all below it
+inventory-md expiring -C food4 -C fridge --limit 5        # first 5 to expire in either
 ```
+
+`--container`/`-C` takes in sub-containers at every level (kitchen > fridge >
+drawer), whereas `inventory-md container` lists only the direct ones;
+`--no-children` leaves them out in both. An unknown container ID is an error.
 
 To resolve specific items (including fresh produce with no best-before date yet),
 use `inventory-md lookup`:

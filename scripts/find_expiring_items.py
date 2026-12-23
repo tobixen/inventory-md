@@ -7,6 +7,7 @@ This wrapper is kept so existing paths (and the suggest-recipe skill) keep worki
 
 Usage:
     ./find_expiring_items.py [inventory.json] [--food] [--limit N] [--all] [--before DATE]
+                             [--container ID ...] [--no-children]
 
 Run ``inventory-md expiring --help`` for full documentation.
 """

@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -136,6 +137,65 @@ class TestExpiringAndLookupCommands:
         out = capsys.readouterr().out
         assert "rice1" in out
         assert "oats1" not in out
+
+    CONTAINERS = {
+        "containers": [
+            {"id": cid, "parent": parent, "items": [{"id": item, "name": item, "metadata": {"bb": bb}}]}
+            for cid, parent, item, bb in [
+                ("food4", "", "rice", "2020-03-01"),
+                ("food4-box", "food4", "beans", "2020-02-01"),
+                ("food40", "", "salt", "2020-01-01"),
+                ("fridge", "", "milk", "2020-04-01"),
+            ]
+        ]
+        + [{"id": "empty", "parent": "", "items": []}]
+    }
+
+    @pytest.mark.parametrize(
+        ("options", "expected"),
+        [
+            (["--container", "food4"], ["beans", "rice"]),
+            (["-C", "food4", "--no-children"], ["rice"]),
+            (["-C", "food4", "-C", "fridge"], ["beans", "rice", "milk"]),
+            (["-C", "food4", "--limit", "1"], ["beans"]),  # not salt, which expires first of all
+            (["-C", "food4", "--before", "2020-02-15"], ["beans"]),
+            (["-C", "food4", "--all"], ["beans", "rice"]),
+            (["-C", "empty"], []),
+        ],
+    )
+    def test_expiring_container_filter(self, tmp_path, capsys, options, expected):
+        (tmp_path / "inventory.json").write_text(json.dumps(self.CONTAINERS))
+        assert cli.main(["expiring", "-d", str(tmp_path), *options]) == 0
+        out = capsys.readouterr().out
+        assert [line.strip() for line in out.splitlines() if re.match(r"  \S", line)] == expected
+
+    def test_expiring_container_combines_with_category(self, tmp_path, capsys):
+        inv = json.loads(json.dumps(self.CONTAINERS))
+        for container in inv["containers"][1:3]:  # beans in food4-box, salt in food40
+            container["items"][0]["metadata"]["categories"] = ["staples"]
+        (tmp_path / "inventory.json").write_text(json.dumps(inv))
+        assert cli.main(["expiring", "-d", str(tmp_path), "-C", "food4", "-c", "staples"]) == 0
+        out = capsys.readouterr().out
+        assert "beans" in out
+        assert "rice" not in out
+        assert "salt" not in out
+
+    def test_expiring_no_children_needs_container(self, tmp_path, capsys):
+        (tmp_path / "inventory.json").write_text(json.dumps(self.CONTAINERS))
+        with pytest.raises(SystemExit) as exc:
+            cli.main(["expiring", "-d", str(tmp_path), "--no-children"])
+        assert exc.value.code == 2
+        assert "--no-children needs --container" in capsys.readouterr().err
+
+    def test_expiring_unknown_container_is_an_error(self, tmp_path, capsys):
+        (tmp_path / "inventory.json").write_text(json.dumps(self.CONTAINERS))
+        rc = cli.main(["expiring", "-d", str(tmp_path), "-C", "food4", "-C", "fod4", "-C", "FOOD4"])
+        captured = capsys.readouterr()
+        assert rc == 1
+        assert captured.out == ""
+        assert "'fod4'" in captured.err
+        assert "'FOOD4'" in captured.err
+        assert "'food4'" not in captured.err
 
     def test_lookup_by_match_includes_item_without_bb(self, tmp_path, capsys):
         path = self._write(tmp_path)

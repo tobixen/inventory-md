@@ -327,6 +327,97 @@ class TestContainerCommand:
         assert "milk" in out  # direct child included
 
 
+@pytest.fixture
+def food_boxes(tmp_path: Path) -> Path:
+    """food4 beside food40, kitchen > fridge > drawer > tin, an a > c > b > a cycle, and a self-parent."""
+
+    def container(cid: str, parent: str, **bb: int) -> dict:
+        items = [{"id": i, "name": i, "metadata": {"bb": _iso(d), "categories": ["fender"]}} for i, d in bb.items()]
+        return {"id": cid, "parent": parent, "items": items}
+
+    inv = {
+        "containers": [
+            container("food4", "Items", rice=-10, flour=50),
+            container("food4-box", "food4", beans=-20),
+            container("food40", "Items", salt=-30),
+            container("empty", "Items"),
+            container("tin", "drawer", tea=-40),  # listed before its ancestors
+            container("drawer", "fridge", cheese=-50),
+            container("fridge", "kitchen", milk=-60),
+            container("kitchen", "Items", bread=-70),
+            container("a", "b", apple=-1),
+            container("b", "c", banana=-2),
+            container("c", "a", cherry=-3),
+            container("self", "self", soap=-4),
+        ]
+    }
+    path = tmp_path / "inventory.json"
+    path.write_text(json.dumps(inv))
+    return path
+
+
+class TestExpiringContainers:
+    """``expiring --container``: a container with everything below it, at any depth."""
+
+    @staticmethod
+    def _ids(path: Path, *containers: str, **kwargs) -> list[str]:
+        return [i["id"] for i in queries.find_expiring_items(path, containers=containers, **kwargs)]
+
+    def test_container_and_its_sub_containers_only(self, food_boxes: Path):
+        assert self._ids(food_boxes, "food4") == ["beans", "rice", "flour"]
+
+    def test_without_children(self, food_boxes: Path):
+        assert self._ids(food_boxes, "food4", include_children=False) == ["rice", "flour"]
+
+    def test_several_containers_are_a_union_without_duplicates(self, food_boxes: Path):
+        assert self._ids(food_boxes, "food4", "food4-box", "food40") == ["salt", "beans", "rice", "flour"]
+
+    def test_no_containers_means_everywhere(self, food_boxes: Path):
+        assert len(self._ids(food_boxes)) == 12
+
+    def test_all_levels_below_are_included(self, food_boxes: Path):
+        assert self._ids(food_boxes, "kitchen") == ["bread", "milk", "cheese", "tea"]
+        assert self._ids(food_boxes, "fridge") == ["milk", "cheese", "tea"]
+        assert self._ids(food_boxes, "kitchen", include_children=False) == ["bread"]
+
+    def test_parent_cycle_terminates(self, food_boxes: Path):
+        assert self._ids(food_boxes, "a") == ["cherry", "banana", "apple"]
+        assert self._ids(food_boxes, "self") == ["soap"]
+
+    def test_ids_match_exactly(self, food_boxes: Path):
+        assert self._ids(food_boxes, "FOOD4") == []
+
+    def test_container_command_still_stops_at_direct_sub_containers(self, food_boxes: Path):
+        assert {i["id"] for i in queries.container_items(food_boxes, "kitchen")} == {"bread", "milk"}
+
+    def test_duplicated_id_is_told_apart_by_its_parent(self, tmp_path: Path):
+        def container(cid: str, parent: str, item: str) -> dict:
+            return {"id": cid, "parent": parent, "items": [{"id": item, "name": item, "metadata": {"bb": _iso(-1)}}]}
+
+        path = tmp_path / "inventory.json"
+        containers = [
+            container("kitchen", "", "bread"),
+            container("box1", "kitchen", "rice"),
+            container("garage", "", "oil"),
+            container("box1", "garage", "paint"),
+        ]
+        path.write_text(json.dumps({"containers": containers}))
+        for cid, expected in {
+            "kitchen": ["bread", "rice"],
+            "garage": ["oil", "paint"],
+            "box1": ["rice", "paint"],
+        }.items():
+            assert [i["id"] for i in queries.container_items(path, cid)] == expected
+            assert self._ids(path, cid) == expected
+
+    def test_malformed_date_elsewhere_is_not_warned_about(self, food_boxes: Path, capsys):
+        data = json.loads(food_boxes.read_text())
+        data["containers"][2]["items"].append({"id": "bad", "metadata": {"bb": "13-13-13"}})
+        food_boxes.write_text(json.dumps(data))
+        self._ids(food_boxes, "food4")
+        assert capsys.readouterr().out == ""
+
+
 class TestBBStatus:
     def test_no_bb(self):
         assert queries.bb_status(None) == "no bb"

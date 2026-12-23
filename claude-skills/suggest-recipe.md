@@ -63,6 +63,7 @@ inventory-md expiring -d $INVENTORY_DIR --limit 10
 inventory-md expiring -d $INVENTORY_DIR --before 2026-06
 inventory-md expiring -d $INVENTORY_DIR --all
 inventory-md expiring -d $INVENTORY_DIR --food     # food only (uses vocabulary.json)
+inventory-md expiring -d $INVENTORY_DIR -C fridge  # one container and all below it (repeatable)
 ```
 
 ### Look up specific items (id, location, best-before)
