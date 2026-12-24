@@ -89,6 +89,10 @@ _LOOKUP_CACHE_TTL_DAYS = 60
 #: only bounds how long someone *else's* contribution stays invisible here.
 _EAN_NEGATIVE_CACHE_TTL_DAYS = 7
 
+#: The same for a whole category path ``GET /api/lookup/`` answered 404: tingbok
+#: learns paths as vocabulary labels, so an absence ages like an EAN's.
+_LOOKUP_NEGATIVE_CACHE_TTL_DAYS = _EAN_NEGATIVE_CACHE_TTL_DAYS
+
 
 def _cache_read(path: Path, ttl_days: int, ignore_ttl: bool = False) -> dict | None:
     """Read a JSON cache entry; return None if missing or expired.
@@ -1486,7 +1490,9 @@ def enrich_categories_via_lookup(
     """Enrich category concepts via ``GET /api/lookup/{label}``.
 
     Works for both bare labels (e.g. ``"cumin"``) and full paths (e.g.
-    ``"food/spices/cumin"``).  All SKOS sources are queried in parallel by
+    ``"food/spices/cumin"``).  A path is sent whole first — tingbok's
+    vocabulary has some inventory paths as labels — and only on a 404 is its
+    leaf looked up instead.  All SKOS sources are queried in parallel by
     tingbok and the results merged, so the returned concepts carry translations,
     altLabels, descriptions, and source URIs from every available source.
 
@@ -1522,43 +1528,83 @@ def enrich_categories_via_lookup(
     new_concepts: dict[str, Concept] = {}
     category_mappings: dict[str, list[str]] = {}
 
+    offline = isinstance(session, OfflineSession)
+
+    def cache_file(prefix: str, query: str) -> Path | None:
+        if cache_dir is None:
+            return None
+        return cache_dir / (prefix + re.sub(r"[^\w.-]", "_", query) + ".json")
+
+    def lookup(query: str, cache_path: Path | None, absence_ttl_days: int | None, network: bool = True):
+        """``("found", data)``, ``("absent", None)`` or ``("error", message)`` for one query.
+
+        A cached absence counts only when *absence_ttl_days* is given (and,
+        offline, at any age); otherwise it is asked about again.
+        """
+        if cache_path is not None:
+            entry = _cache_read(cache_path, _LOOKUP_CACHE_TTL_DAYS, ignore_ttl=offline)
+            if entry is not None:
+                if entry.get("data") is not None:
+                    say("(cached)", end=" ", flush=True)
+                    return "found", entry["data"]
+                if absence_ttl_days is not None and (offline or _cache_read(cache_path, absence_ttl_days) is not None):
+                    return "absent", None
+        if not network:
+            return "error", None
+        try:
+            response = getter(f"{base}/api/lookup/{query}", params={"lang": lang}, timeout=120.0)
+            if response.status_code == 404:
+                if cache_path is not None:
+                    _cache_write(cache_path, data=None)
+                return "absent", None
+            response.raise_for_status()
+            found = response.json()
+        except Exception as exc:
+            logger.debug("Concept lookup failed for %r: %s", query, exc)
+            return "error", str(exc)
+        if cache_path is not None:
+            _cache_write(cache_path, data=found)
+        return "found", found
+
     total = len(labels)
     for i, label in enumerate(labels, 1):
         say(f"   [{i}/{total}] Looking up {label!r} ...", end=" ", flush=True)
-        # Normalize the query label for SKOS sources: use the leaf node of a path,
-        # replace hyphens with spaces, and strip OFF-style language tag prefixes
-        # (e.g. "en:mashed-vegetables" → "mashed vegetables", "sk:džem" → "džem").
-        query_label = label.split("/")[-1].replace("-", " ").replace("_", " ").strip()
-        query_label = re.sub(r"^[a-z]{2,3}:", "", query_label)
-        if not query_label:
-            query_label = label
+        status: str = "absent"
+        data: Any = None
 
-        data: dict | None = None
-        if cache_dir is not None:
-            cache_key = re.sub(r"[^\w.-]", "_", query_label)
-            cache_path = cache_dir / f"lookup_{cache_key}.json"
-            entry = _cache_read(cache_path, _LOOKUP_CACHE_TTL_DAYS, ignore_ttl=isinstance(session, OfflineSession))
-            if entry is not None:
-                data = entry.get("data")
-                say("(cached)", end=" ", flush=True)
+        # A path goes to tingbok whole first: tingbok's vocabulary knows some
+        # inventory paths as labels (``electrical-connectors/splice``), where
+        # the leaf alone means something else ("splice" → "comma splice").
+        # Its cache file is named apart from the leaf's (``lookup-path_``), so a
+        # bare-word answer cached earlier cannot stand in for it.
+        if "/" in label:
+            path_query = label.strip().strip("/")
+            path_cache = cache_file("lookup-path_", path_query)
+            status, data = lookup(path_query, path_cache, _LOOKUP_NEGATIVE_CACHE_TTL_DAYS)
 
-        if data is None:
-            try:
-                response = getter(f"{base}/api/lookup/{query_label}", params={"lang": lang}, timeout=120.0)
-                if response.status_code == 404:
-                    say("not found")
-                    logger.debug("No lookup result for %r", label)
-                    if cache_dir is not None:
-                        _cache_write(cache_path, data=None)
-                    continue
-                response.raise_for_status()
-                data = response.json()
-                if cache_dir is not None:
-                    _cache_write(cache_path, data=data)
-            except Exception as exc:
-                say(f"error: {exc}")
-                logger.debug("Concept lookup failed for %r: %s", label, exc)
-                continue
+        if status != "found":
+            # The leaf, normalised for SKOS sources: hyphens and underscores to
+            # spaces, OFF-style language tag prefixes stripped
+            # (e.g. "en:mashed-vegetables" → "mashed vegetables", "sk:džem" → "džem").
+            query_label = label.split("/")[-1].replace("-", " ").replace("_", " ").strip()
+            query_label = re.sub(r"^[a-z]{2,3}:", "", query_label)
+            if not query_label:
+                query_label = label
+            leaf_cache = cache_file("lookup_", query_label)
+            # An unreachable tingbok is not asked twice: after a failed path
+            # query, only the leaf's cached answer is used.
+            path_error = data if status == "error" else None
+            status, data = lookup(query_label, leaf_cache, None, network=path_error is None)
+            if status == "error" and data is None:
+                data = path_error
+
+        if status == "absent":
+            say("not found")
+            logger.debug("No lookup result for %r", label)
+            continue
+        if status == "error":
+            say(f"error: {data}")
+            continue
 
         concept_id: str = data.get("id", label)
         say(f"→ {concept_id}")
@@ -1583,7 +1629,9 @@ def enrich_categories_via_lookup(
         # Overwrite the leaf with the fully enriched concept
         new_concepts[concept_id] = concept
 
-        # Record mapping if a bare label resolved to a different (path-based) ID
+        # Record mapping if a bare label resolved to a different (path-based) ID.
+        # Never for a path: the search UI replaces a mapped category, so the
+        # items would leave the inventory's own path and its parents.
         if label.lower() != concept_id.lower() and "/" not in label:
             category_mappings[label.lower()] = [concept_id]
 

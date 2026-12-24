@@ -33,7 +33,7 @@ inventory.md
     │                      │
     │                      └── category label from product ──┐
     │                                                        │
-    └─ 5b. Enrich all inventory categories not in global    ─┘
+    └─ 5b. Enrich EAN-derived categories not in global      ─┘
            vocab ── GET /api/lookup/{label} (all sources merged)
     │
     ▼
@@ -54,7 +54,7 @@ The `category:` value may be:
 - A full path like `food/spices/cumin` — each path segment (`food`, `food/spices`,
   `food/spices/cumin`) becomes a concept that may need enrichment from tingbok (translations,
   altLabels, description, source URIs, alternative paths).
-- A bare label like `cumin` — needs resolution to a canonical path via stage 5b.
+- A bare label like `cumin` — needs resolution to a canonical path, in stage 2.
 
 ## Stage 2 — Load global vocabulary
 
@@ -82,8 +82,9 @@ instance-specific overrides the highest priority.
 
 `vocabulary.build_vocabulary_from_inventory` walks all items, collects every
 `category:` value, and creates `Concept` objects for each.  Both full paths and
-bare labels produce concepts with `source="inventory"` awaiting enrichment in
-stage 5.
+bare labels that neither vocabulary knows become concepts with
+`source="inventory"`; stage 5b enriches such a concept only when an EAN lookup
+returns the same label.
 
 ## Stage 5a — EAN barcode lookup
 
@@ -108,20 +109,27 @@ nb.no (for ISBNs / books).  The response is a `ProductResponse`:
 
 The most specific category (`"cumin seeds"`) is queued for enrichment in stage 5b.
 
-## Stage 5b — Enrich all inventory categories
+## Stage 5b — Enrich EAN-derived categories
 
 ```python
 vocabulary.enrich_categories_via_lookup(labels, tingbok_url, session=session)
     → GET {tingbok_url}/api/lookup/{label}  (for each label)
 ```
 
-Every concept with `source="inventory"` that is **not** already in the global
-vocabulary is enriched via `GET /api/lookup/{label}`.  This covers both:
+Only the category labels queued by stage 5a go through this stage, and only
+those that are **not** already in the global or local vocabulary.  The
+inventory's own `category:` values are resolved in one batch in stage 2, via
+`POST /api/vocabulary/resolve`.  (`inventory-md lookup` sends its label the same
+way as this stage when `vocabulary.json` lacks it.)  A label may be either:
 
 - **Full paths** like `food/spices/cumin` — gains translations, altLabels,
-  description, source URIs, and alternative hierarchy paths.
-- **Bare labels** like `cumin` (or EAN-derived labels like `"cumin seeds"`) —
-  resolved to a canonical path and fully enriched.
+  description, source URIs, and alternative hierarchy paths.  A path is sent
+  whole first, because tingbok's vocabulary carries some inventory paths as
+  labels (`electrical-connectors/splice` is a label of `splice-connector`,
+  where the leaf "splice" alone resolves to "comma splice").  Only when tingbok
+  answers 404 for the whole path is its leaf, normalised, looked up instead.
+- **Bare labels** like `cumin seeds` — resolved to a canonical path and fully
+  enriched.
 
 All HTTP calls share a single `niquests.Session(multiplexed=True)` so that
 multiple requests to the same tingbok host are sent over one HTTP/2 connection.
@@ -130,7 +138,8 @@ The response is a `VocabularyConcept` (same format as `GET /api/vocabulary/{id}`
 with all SKOS sources already merged by tingbok.  All path segments are added to
 the vocabulary.  For bare labels that resolved to a different concept ID, a
 `categoryMappings` entry is recorded so the search UI can expand the label to
-its canonical path.
+its canonical path.  A path never gets one: it would replace the inventory's own
+path in the search UI.
 
 ## Stage 6 — Save vocabulary.json
 

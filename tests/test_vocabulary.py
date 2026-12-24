@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -2251,6 +2252,187 @@ class TestEnrichCategoriesViaLookup:
         assert new_concepts["food/spices/cumin"].altLabels == {"en": ["cummin", "jeera"]}
 
 
+class TestEnrichCategoriesViaLookupPaths:
+    """A path label is looked up whole before its leaf.
+
+    Regression: the inventory's ``electrical-connectors/splice`` was looked up as
+    bare "splice" and came back as the grammar term "comma splice", although
+    tingbok has a concept whose altLabels include the whole path.
+    """
+
+    TINGBOK_URL = "https://tingbok.invalid"
+    PATH = "electrical-connectors/splice"
+
+    def _response(self, data: dict | None, status_code: int = 200) -> MagicMock:
+        r = MagicMock()
+        r.status_code = status_code
+        r.json.return_value = data or {}
+        return r
+
+    def _concept(self, concept_id: str, pref_label: str) -> dict:
+        return {
+            "id": concept_id,
+            "prefLabel": pref_label,
+            "altLabel": {},
+            "labels": {"en": pref_label},
+            "source_uris": [],
+            "broader": [],
+            "narrower": [],
+        }
+
+    def _getter(self, answers: dict[str, MagicMock]):
+        """A fake ``get`` answering by the URL's query part, 404 for anything else."""
+        calls: list[str] = []
+
+        def get(url: str, *args, **kwargs) -> MagicMock:
+            query = url.split("/api/lookup/", 1)[1]
+            calls.append(query)
+            return answers.get(query, self._response(None, status_code=404))
+
+        return get, calls
+
+    def test_path_is_sent_whole(self) -> None:
+        get, calls = self._getter({self.PATH: self._response(self._concept("splice-connector", "Splice connector"))})
+        with patch("niquests.get", side_effect=get):
+            new_concepts, mappings = vocabulary.enrich_categories_via_lookup([self.PATH], self.TINGBOK_URL)
+
+        assert calls == [self.PATH]
+        assert new_concepts["splice-connector"].prefLabel == "Splice connector"
+        # The search UI replaces a mapped category, so a path must not get a mapping
+        assert mappings == {}
+
+    def test_unknown_path_falls_back_to_leaf(self) -> None:
+        """A path tingbok does not know is still enriched from its leaf, as before."""
+        get, calls = self._getter({"cumin": self._response(self._concept("food/spices/cumin", "Cumin"))})
+        with patch("niquests.get", side_effect=get):
+            new_concepts, mappings = vocabulary.enrich_categories_via_lookup(["spices/cumin"], self.TINGBOK_URL)
+
+        assert calls == ["spices/cumin", "cumin"]
+        assert "food/spices/cumin" in new_concepts
+        assert mappings == {}  # a leaf's answer is no mapping for the path
+
+    def test_bare_label_is_sent_once(self) -> None:
+        get, calls = self._getter({"cumin": self._response(self._concept("food/spices/cumin", "Cumin"))})
+        with patch("niquests.get", side_effect=get):
+            vocabulary.enrich_categories_via_lookup(["cumin"], self.TINGBOK_URL)
+
+        assert calls == ["cumin"]
+
+    def test_stale_leaf_cache_does_not_shadow_the_path(self, tmp_path) -> None:
+        """A bare-word entry cached before this fix is not consulted for the path."""
+        vocabulary._cache_write(tmp_path / "lookup_splice.json", data=self._concept("comma_splice", "Comma splice"))
+        get, calls = self._getter({self.PATH: self._response(self._concept("splice-connector", "Splice connector"))})
+        with patch("niquests.get", side_effect=get):
+            new_concepts, _ = vocabulary.enrich_categories_via_lookup([self.PATH], self.TINGBOK_URL, cache_dir=tmp_path)
+
+        assert calls == [self.PATH]
+        assert "splice-connector" in new_concepts
+        assert "comma_splice" not in new_concepts
+
+    def test_path_answer_is_cached(self, tmp_path) -> None:
+        get, calls = self._getter({self.PATH: self._response(self._concept("splice-connector", "Splice connector"))})
+        with patch("niquests.get", side_effect=get):
+            vocabulary.enrich_categories_via_lookup([self.PATH], self.TINGBOK_URL, cache_dir=tmp_path)
+            new_concepts, _ = vocabulary.enrich_categories_via_lookup([self.PATH], self.TINGBOK_URL, cache_dir=tmp_path)
+
+        assert calls == [self.PATH]
+        assert "splice-connector" in new_concepts
+
+    def test_path_does_not_share_a_cache_file_with_a_leaf(self, tmp_path) -> None:
+        """A leaf entry whose name equals the path's sanitised key is not the path's answer."""
+        vocabulary._cache_write(
+            tmp_path / "lookup_electrical-connectors_splice.json", data=self._concept("other", "Other")
+        )
+        get, calls = self._getter({self.PATH: self._response(self._concept("splice-connector", "Splice connector"))})
+        with patch("niquests.get", side_effect=get):
+            new_concepts, _ = vocabulary.enrich_categories_via_lookup([self.PATH], self.TINGBOK_URL, cache_dir=tmp_path)
+
+        assert calls == [self.PATH]
+        assert "splice-connector" in new_concepts
+        assert "other" not in new_concepts
+
+    def test_path_absence_is_remembered(self, tmp_path) -> None:
+        """A path tingbok 404'd is not asked again on the next run; its leaf is."""
+        get, calls = self._getter({})
+        with patch("niquests.get", side_effect=get):
+            vocabulary.enrich_categories_via_lookup(["spices/cumin"], self.TINGBOK_URL, cache_dir=tmp_path)
+            vocabulary.enrich_categories_via_lookup(["spices/cumin"], self.TINGBOK_URL, cache_dir=tmp_path)
+
+        assert calls == ["spices/cumin", "cumin", "cumin"]
+
+    def _cached_absence(self, tmp_path, age_days: int) -> None:
+        """A cached 404 for the whole path ``spices/cumin``, *age_days* old."""
+        cached_at = datetime.now(timezone.utc) - timedelta(days=age_days)
+        (tmp_path / "lookup-path_spices_cumin.json").write_text(
+            json.dumps({"cached_at": cached_at.isoformat(), "data": None}), encoding="utf-8"
+        )
+
+    def test_old_path_absence_is_asked_again(self, tmp_path) -> None:
+        """An absence expires after 7 days, although a found answer lasts 60."""
+        self._cached_absence(tmp_path, age_days=8)
+        get, calls = self._getter({"spices/cumin": self._response(self._concept("food/spices/cumin", "Cumin"))})
+        with patch("niquests.get", side_effect=get):
+            new_concepts, _ = vocabulary.enrich_categories_via_lookup(
+                ["spices/cumin"], self.TINGBOK_URL, cache_dir=tmp_path
+            )
+
+        assert calls == ["spices/cumin"]
+        assert "food/spices/cumin" in new_concepts
+
+    def test_offline_honours_path_absence_of_any_age(self, tmp_path) -> None:
+        """Offline, an old absence goes straight to the cached leaf, with no request tried."""
+        requests: list[str] = []
+
+        class RecordingOfflineSession(vocabulary.OfflineSession):
+            def get(self, url: str, *args, **kwargs):
+                requests.append(url)
+                super().get(url, *args, **kwargs)
+
+        self._cached_absence(tmp_path, age_days=365)
+        vocabulary._cache_write(tmp_path / "lookup_cumin.json", data=self._concept("food/spices/cumin", "Cumin"))
+        new_concepts, _ = vocabulary.enrich_categories_via_lookup(
+            ["spices/cumin"], self.TINGBOK_URL, session=RecordingOfflineSession(), cache_dir=tmp_path
+        )
+
+        assert requests == []
+        assert "food/spices/cumin" in new_concepts
+
+    def test_server_error_on_path_does_not_ask_for_leaf(self, tmp_path) -> None:
+        """A 500 for the path is no "not found": the leaf is not requested, nothing is cached."""
+        error = self._response(None, status_code=500)
+        error.raise_for_status.side_effect = RuntimeError("500 Server Error")
+        get, calls = self._getter(
+            {"spices/cumin": error, "cumin": self._response(self._concept("food/spices/cumin", "Cumin"))}
+        )
+        with patch("niquests.get", side_effect=get):
+            new_concepts, _ = vocabulary.enrich_categories_via_lookup(
+                ["spices/cumin"], self.TINGBOK_URL, cache_dir=tmp_path
+            )
+
+        assert calls == ["spices/cumin"]
+        assert new_concepts == {}
+        assert list(tmp_path.iterdir()) == []
+
+    def test_unreachable_falls_back_to_cached_leaf_only(self, tmp_path) -> None:
+        """Offline, a path with no cached answer uses the leaf's cached one, as before."""
+        vocabulary._cache_write(tmp_path / "lookup_cumin.json", data=self._concept("food/spices/cumin", "Cumin"))
+        new_concepts, _ = vocabulary.enrich_categories_via_lookup(
+            ["spices/cumin"], self.TINGBOK_URL, session=vocabulary.OfflineSession(), cache_dir=tmp_path
+        )
+
+        assert "food/spices/cumin" in new_concepts
+
+    def test_unreachable_does_not_retry_leaf_over_network(self, tmp_path) -> None:
+        get = MagicMock(side_effect=ConnectionError("refused"))
+        with patch("niquests.get", get):
+            new_concepts, _ = vocabulary.enrich_categories_via_lookup(
+                ["spices/cumin"], self.TINGBOK_URL, cache_dir=tmp_path
+            )
+
+        assert get.call_count == 1
+        assert new_concepts == {}
+
+
 class TestEanCache:
     """Tests for client-side EAN caching in lookup_ean_via_tingbok and report_ean_to_tingbok."""
 
@@ -2791,8 +2973,6 @@ class TestEanNegativeCacheTtl:
     """
 
     def _entry(self, tmp_path, ean, data, age_days):
-        from datetime import datetime, timedelta, timezone
-
         cached_at = datetime.now(timezone.utc) - timedelta(days=age_days)
         (tmp_path / f"{ean}.json").write_text(
             json.dumps({"cached_at": cached_at.isoformat(), "data": data}), encoding="utf-8"

@@ -28,7 +28,9 @@ tingbok's 60 for months, with a comment in tingbok claiming the two matched.
 
 Two things are cached differently on purpose.  A cached *absence* — an EAN
 tingbok returned 404 for — expires after 7 days, because that is exactly the
-kind of record somebody else is about to contribute.  And an unreachable tingbok
+kind of record somebody else is about to contribute.  The same goes for a
+whole category path `GET /api/lookup/` answered 404 for; a path is cached apart
+from its leaf (`lookup-path_*.json` beside `lookup_*.json`).  And an unreachable tingbok
 is not cached at all: only an answer tingbok actually gave is worth remembering,
 and a server predating an endpoint 404s it, so caching that would disable a
 feature for the whole TTL after the server was upgraded.
