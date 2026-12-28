@@ -1908,8 +1908,8 @@ def vocabulary_command(args, config: Config) -> int:
             print("Not found in tingbok either.")
             return 1
 
-        # Show the most specific concept returned (the one matching the label)
-        concept = resolved.get(label.lower()) or next(iter(resolved.values()))
+        # One label was asked for: the rest are stubs for the parents in its path
+        concept = max(resolved.values(), key=lambda c: len(c.id))
         print(f"\nTingbok result: {concept.id}")
         print(f"  prefLabel: {concept.prefLabel}")
         all_alts = concept.get_all_alt_labels_flat()

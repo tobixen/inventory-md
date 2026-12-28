@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`parse -d DIR` finds the intro and the numbering scheme by the section names in DIR's own config** — they were looked for under the names in the current directory's, and came out empty in `inventory.json`.
 - **`serve` works in a minimal install** — it wanted `niquests` or `requests` even without `--api-proxy`.
 - **`serve` can be restarted at once on the same port**, instead of failing with "Address already in use" for a minute.
+- **`vocabulary lookup` prints the concept it found**, not the topmost of its parents, when the concept's ID is a path such as `food/spices/peppercorn`.
 
 ## [v0.18.0] - 2026-12-28
 

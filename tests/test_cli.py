@@ -1080,6 +1080,22 @@ class TestVocabularyOffline:
         mock_enrich.assert_called_once()
         assert mock_enrich.call_args.kwargs["lang"] == "de"
 
+    @pytest.mark.parametrize("label", ["pepperkorn", "food"])
+    def test_vocabulary_lookup_prints_the_leaf(self, tmp_path, capsys, label) -> None:
+        """For an id that is a path, the concept is printed, not a stub for one of its parents."""
+        from unittest.mock import MagicMock
+
+        from inventory_md import config as config_mod
+
+        args = argparse.Namespace(vocab_command="lookup", label=label, directory=tmp_path, lang="en")
+        cfg = config_mod.Config()
+        cfg._data = {"lang": "en", "tingbok": {"url": "https://tingbok.example"}}
+        response = MagicMock(status_code=200)
+        response.json.return_value = {"id": "food/spices/peppercorn", "prefLabel": "Peppercorn"}
+        with patch("niquests.get", return_value=response):
+            cli.vocabulary_command(args, cfg)
+        assert "Tingbok result: food/spices/peppercorn\n" in capsys.readouterr().out
+
 
 class TestMoveCommand:
     """Integration tests for the `move` subcommand wiring."""
