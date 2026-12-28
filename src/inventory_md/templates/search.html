@@ -1487,7 +1487,8 @@
                 categories: 'Categories',
                 items: 'items',
                 clear: 'Clear',
-                noCategoriesFound: 'No categories found'
+                noCategoriesFound: 'No categories found',
+                containerNotFound: 'No container with this ID:'
             },
             no: {
                 title: '🏠 Inventarliste',
@@ -1521,7 +1522,8 @@
                 categories: 'Kategorier',
                 items: 'gjenstander',
                 clear: 'Nullstill',
-                noCategoriesFound: 'Ingen kategorier funnet'
+                noCategoriesFound: 'Ingen kategorier funnet',
+                containerNotFound: 'Ingen container med denne ID-en:'
             }
         };
 
@@ -2801,6 +2803,7 @@
                 displayCategoryBrowser();
                 renderLanguageSelector();
                 displayResults();
+                openContainerFromHash();
             } catch (error) {
                 document.getElementById('results').innerHTML =
                     `<div class="no-results">${t.errorLoading}</div>`;
@@ -2827,80 +2830,92 @@
             return heading.replace(/\(?(?:ID|parent|type):[^\s)]+\)?/gi, '').replace(/\s+/g, ' ').trim();
         }
 
-        // Scroll to a container by ID
-        function scrollToContainer(containerId) {
-            // Check if target exists in current view
-            let targetCard = document.querySelector(`[data-container-id="${containerId}"]`);
+        // The card of a container, or undefined if a filter hides it
+        function findContainerCard(containerId) {
+            // Compared, not put into a selector: links to a container carry its ID too,
+            // and the ID may come from the address bar
+            return Array.from(document.querySelectorAll('.container-card'))
+                .find(card => card.dataset.containerId === containerId);
+        }
 
-            // If not found, clear search to show all containers
-            if (!targetCard) {
-                // Clear search and switch to container view if needed
-                searchTerm = '';
-                const searchBox = document.getElementById('searchBox');
-                if (searchBox) searchBox.value = '';
-
-                // Switch to container view if in gallery mode
-                if (currentView === 'gallery') {
-                    currentView = 'containers';
-                    document.querySelectorAll('.view-btn').forEach(btn => {
-                        btn.classList.toggle('active', btn.dataset.view === 'containers');
-                    });
-                }
-
-                displayResults();
-
-                // Wait for DOM to update, then scroll
-                // Use requestAnimationFrame for better timing
-                requestAnimationFrame(() => {
-                    setTimeout(() => {
-                        const target = document.querySelector(`[data-container-id="${containerId}"]`);
-                        if (target) {
-                            // Expand the container if it's collapsed
-                            if (!target.classList.contains('expanded')) {
-                                target.classList.add('expanded');
-                            }
-
-                            target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-
-                            // Highlight with background color and border
-                            const originalBg = target.style.backgroundColor;
-                            const originalBorder = target.style.border;
-                            target.style.backgroundColor = '#e3f2fd';
-                            target.style.border = '3px solid #2196F3';
-                            target.style.transition = 'all 0.3s ease';
-
-                            setTimeout(() => {
-                                target.style.backgroundColor = originalBg;
-                                target.style.border = originalBorder;
-                            }, 3000);
-                        } else {
-                            console.error(`Container ${containerId} not found in DOM after clearing filters`);
-                            console.log('Available containers:', Array.from(document.querySelectorAll('[data-container-id]')).map(el => el.dataset.containerId));
-                            showError(`Container ${containerId} ikke funnet`);
-                        }
-                    }, 200);
-                });
-            } else {
-                // Expand the container if it's collapsed
-                if (!targetCard.classList.contains('expanded')) {
-                    targetCard.classList.add('expanded');
-                }
-
-                targetCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-
-                // Highlight with background color and border
-                const originalBg = targetCard.style.backgroundColor;
-                const originalBorder = targetCard.style.border;
-                targetCard.style.backgroundColor = '#e3f2fd';
-                targetCard.style.border = '3px solid #2196F3';
-                targetCard.style.transition = 'all 0.3s ease';
-
-                setTimeout(() => {
-                    targetCard.style.backgroundColor = originalBg;
-                    targetCard.style.border = originalBorder;
-                }, 3000);
+        // Go to the container view, with nothing filtered out
+        function showAllContainers() {
+            clearTimeout(searchDebounceTimeout);
+            searchTerm = '';
+            document.getElementById('searchBox').value = '';
+            currentFilter = 'all';
+            displayFilters();
+            selectedTags.clear();
+            displayTagFilter();
+            if (selectedCategory) {
+                selectedCategory = null;
+                updateCategoryBrowserTitle();
+                renderCategoryTree();
+                showCategoryInfo(null);
             }
-            return false; // Extra safeguard to prevent default behavior
+            currentView = 'containers';
+            document.querySelectorAll('.view-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.view === 'containers');
+            });
+            displayResults();
+        }
+
+        // Open a container and scroll to it, dropping the filters if they hide it
+        function scrollToContainer(containerId) {
+            const container = inventoryData.containers.find(c => c.id === containerId);
+            if (!container) {
+                showError(`${t.containerNotFound} ${containerId}`);
+                return;
+            }
+            // Both tests: a search just typed is not on the page before the debounce is over
+            if (currentView !== 'containers' || !containerMatchesFilters(container) || !findContainerCard(containerId)) {
+                showAllContainers();
+            }
+            const card = findContainerCard(containerId);
+            // At its full height at once: while it grows, the page may be too short to scroll to it
+            const content = card.querySelector('.container-content');
+            content.style.transition = 'none';
+            card.classList.add('expanded');
+            loadVisibleImages(card);
+            // The top of the card, as an open one can be higher than the screen
+            card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+            // Highlight for a moment
+            card.style.transition = 'all 0.3s ease';
+            card.style.backgroundColor = '#e3f2fd';
+            card.style.border = '3px solid #2196F3';
+            setTimeout(() => {
+                card.style.backgroundColor = '';
+                card.style.border = '';
+                content.style.transition = '';
+            }, 3000);
+        }
+
+        // Open the container named after the # in the address, as the QR code on a label does
+        function openContainerFromHash() {
+            let wanted = window.location.hash.slice(1);
+            if (!wanted || !inventoryData) return;
+            try {
+                wanted = decodeURIComponent(wanted);
+            } catch (e) {
+                // Not valid percent-encoding: take it as it is
+            }
+
+            closeErrorModal();
+            if (document.getElementById('lightbox').classList.contains('active')) {
+                closeLightbox();
+            }
+
+            // Labels have the ID in capitals, whatever the inventory has
+            const ids = inventoryData.containers.map(container => container.id);
+            const id = ids.includes(wanted)
+                ? wanted
+                : ids.find(other => other && other.toLowerCase() === wanted.toLowerCase());
+            if (id) {
+                scrollToContainer(id);
+            } else {
+                showError(`${t.containerNotFound} ${wanted}`);
+            }
         }
 
         // Check if container matches current filters
@@ -3630,6 +3645,8 @@
                 }
             }
         });
+
+        window.addEventListener('hashchange', openContainerFromHash);
 
         // Load data on page load
         loadData();
