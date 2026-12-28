@@ -1426,13 +1426,13 @@
     <div class="error-modal" id="errorModal">
         <div class="error-modal-content">
             <div class="error-modal-header">
-                <div class="error-modal-title">❌ Feil</div>
+                <div class="error-modal-title" data-i18n="errorTitle">❌ Error</div>
                 <span class="error-modal-close" onclick="closeErrorModal()">&times;</span>
             </div>
             <div class="error-modal-message" id="errorMessage"></div>
             <div class="error-modal-actions">
-                <button class="error-modal-btn error-modal-btn-copy" onclick="copyErrorMessage()">📋 Kopier</button>
-                <button class="error-modal-btn error-modal-btn-close" onclick="closeErrorModal()">Lukk</button>
+                <button class="error-modal-btn error-modal-btn-copy" onclick="copyErrorMessage()" data-i18n="copy">📋 Copy</button>
+                <button class="error-modal-btn error-modal-btn-close" onclick="closeErrorModal()" data-i18n="close">Close</button>
             </div>
         </div>
     </div>
@@ -1488,7 +1488,11 @@
                 items: 'items',
                 clear: 'Clear',
                 noCategoriesFound: 'No categories found',
-                containerNotFound: 'No container with this ID:'
+                containerNotFound: 'No container with this ID:',
+                errorTitle: '❌ Error',
+                copy: '📋 Copy',
+                copied: '✅ Copied!',
+                close: 'Close'
             },
             no: {
                 title: '🏠 Inventarliste',
@@ -1523,7 +1527,11 @@
                 items: 'gjenstander',
                 clear: 'Nullstill',
                 noCategoriesFound: 'Ingen kategorier funnet',
-                containerNotFound: 'Ingen container med denne ID-en:'
+                containerNotFound: 'Ingen container med denne ID-en:',
+                errorTitle: '❌ Feil',
+                copy: '📋 Kopier',
+                copied: '✅ Kopiert!',
+                close: 'Lukk'
             }
         };
 
@@ -1541,7 +1549,9 @@
             document.getElementById('stats').textContent = t.loading;
             document.getElementById('results').textContent = t.loading;
             document.getElementById('swipeIndicator').textContent = t.swipeHint;
-            document.getElementById('categoryClearBtn').textContent = t.clear;
+            for (const element of document.querySelectorAll('[data-i18n]')) {
+                element.textContent = t[element.dataset.i18n];
+            }
         }
 
         // Call initializeUI on page load
@@ -3419,10 +3429,10 @@
 
         function copyErrorMessage() {
             const errorMessage = document.getElementById('errorMessage').textContent;
+            const btn = event.target;  // the event is gone once the clipboard answers
             navigator.clipboard.writeText(errorMessage).then(() => {
-                const btn = event.target;
                 const originalText = btn.textContent;
-                btn.textContent = '✅ Kopiert!';
+                btn.textContent = t.copied;
                 setTimeout(() => {
                     btn.textContent = originalText;
                 }, 2000);

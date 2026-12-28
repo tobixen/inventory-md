@@ -101,3 +101,55 @@ def test_runs_on_load_and_when_the_hash_changes():
 
 def test_every_language_has_the_message():
     assert HTML.count("containerNotFound: '") == HTML.count("noCategoriesFound: '")
+
+
+def test_fixed_texts_follow_the_language():
+    """Every ``data-i18n`` text, the error dialog's included, exists in every language."""
+    keys = set(re.findall(r'data-i18n="(\w+)"', HTML))
+    assert {"errorTitle", "copy", "close"} <= keys
+    translations = re.search(r"const translations = (\{.*?^ {8}\});", HTML, re.DOTALL | re.MULTILINE)
+    assert translations
+    script = f"const translations = {translations[1]}; console.log(JSON.stringify(translations));"
+    result = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True, timeout=30)
+    for language, texts in json.loads(result.stdout).items():
+        assert keys | {"copied"} <= texts.keys(), language
+
+
+def test_the_error_dialog_is_english_until_the_language_is_known():
+    dialog = HTML[HTML.index('id="errorModal"') : HTML.index("<!-- Category Detail Modal")]
+    assert "Copy</button>" in dialog
+    assert not re.search("Feil|Kopier|Lukk", dialog)
+
+
+def test_fixed_texts_are_put_on_the_page():
+    script = "\n".join(
+        [
+            "const element = {dataset: {i18n: 'close'}, textContent: 'Close'};",
+            "const document = {getElementById: () => ({}), querySelectorAll: () => [element]};",
+            "const t = {close: 'Lukk'};",
+            _function("initializeUI"),
+            "initializeUI();",
+            "console.log(element.textContent);",
+        ]
+    )
+    result = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True, timeout=30)
+    assert result.stdout == "Lukk\n"
+
+
+def test_copying_an_error_shows_that_it_was_copied():
+    """The click event is gone by the time the clipboard has answered."""
+    script = "\n".join(
+        [
+            "const button = {textContent: 'Copy'};",
+            "globalThis.event = {target: button};",
+            "const document = {getElementById: () => ({textContent: 'Oops'})};",
+            "Object.defineProperty(globalThis, 'navigator',",
+            "    {value: {clipboard: {writeText: async () => { globalThis.event = undefined; }}}});",
+            "const t = {copied: 'Copied!'}, setTimeout = () => {};",
+            _function("copyErrorMessage"),
+            "copyErrorMessage();",
+            "setImmediate(() => console.log(button.textContent));",
+        ]
+    )
+    result = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True, timeout=30)
+    assert result.stdout == "Copied!\n"

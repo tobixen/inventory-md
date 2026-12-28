@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`serve` works in a minimal install** — it wanted `niquests` or `requests` even without `--api-proxy`.
 - **`serve` can be restarted at once on the same port**, instead of failing with "Address already in use" for a minute.
 - **`vocabulary lookup` prints the concept it found**, not the topmost of its parents, when the concept's ID is a path such as `food/spices/peppercorn`.
+- **The error dialog in `search.html` is in the inventory's language** — it was always in Norwegian — and **Copy** says when it has copied.
 
 ## [v0.18.0] - 2026-12-28
 
