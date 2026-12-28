@@ -1667,6 +1667,15 @@ class TestInventoryLocation:
         assert cli.main(["parse", "--no-push", "-d", str(inv)]) == 0
         assert "## About\n" in (inv / "inventory.md").read_text(encoding="utf-8")
 
+    def test_parse_directory_finds_the_numbering_scheme_by_its_config(self, inv, offline) -> None:
+        """The section names in DIR's config count for the parsing itself too."""
+        md = "# Numbering\n\nBoxes are called A1, A2 and so on.\n\n" + self._MD
+        (inv / "inventory.md").write_text(md, encoding="utf-8")
+        (inv / "inventory-md.yaml").write_text("sections:\n  numbering_scheme: Numbering\n", encoding="utf-8")
+        assert cli.main(["parse", "--no-push", "-d", str(inv)]) == 0
+        data = json.loads((inv / "inventory.json").read_text(encoding="utf-8"))
+        assert "Boxes are called A1" in data["numbering_scheme"]
+
 
 @pytest.mark.parametrize(
     "words",

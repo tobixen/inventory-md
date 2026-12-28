@@ -52,10 +52,14 @@ def add_container_ids(md_file: Path, skip_sections: list[str]) -> None:
         print("✅ All container headers already have ID: prefix")
 
 
-def parse_and_validate(md_file: Path) -> dict[str, Any]:
-    """Parse *md_file*, print counts and validation issues, return the data."""
+def parse_and_validate(md_file: Path, sections: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Parse *md_file*, print counts and validation issues, return the data.
+
+    *sections* are the configured section names; by default they are read from
+    the configuration of the current directory.
+    """
     print(f"\n🔄 Parsing {md_file}...")
-    data = parser.parse_inventory(md_file)
+    data = parser.parse_inventory(md_file, None if sections is None else {"sections": sections})
 
     print(f"✅ Found {len(data['containers'])} containers")
 

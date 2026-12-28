@@ -175,9 +175,10 @@ def parse_command(
 ) -> int:
     """Parse inventory markdown file and generate JSON.
 
-    *sections* are the configured section names (``intro``,
-    ``numbering_scheme``) whose sub-headings get no ``ID:`` prefix; by default
-    they are read from the configuration of the current directory.
+    *sections* are the configured names of the ``intro`` and
+    ``numbering_scheme`` sections: what is read as those, and whose
+    sub-headings get no ``ID:`` prefix.  By default they are read from the
+    configuration of the current directory.
 
     With *offline*, nothing goes over the network: tingbok is consulted only
     through the client-side cache and an installed ``tingbok`` package, and no
@@ -201,7 +202,7 @@ def parse_command(
             _skip = [_sections_cfg.get("intro", "Intro"), _sections_cfg.get("numbering_scheme", "Nummereringsregime")]
             parse_stages.add_container_ids(md_file, _skip)
 
-        data = parse_stages.parse_and_validate(md_file)
+        data = parse_stages.parse_and_validate(md_file, sections)
         if validate_only:
             return 0
 
