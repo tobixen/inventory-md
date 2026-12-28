@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **The license is now AGPL-3.0-or-later** — the package said GPL-3.0-or-later and the README said MIT. Versions already released keep the license they came with.
+
 ### Fixed
 - **`parse -d DIR` finds the intro and the numbering scheme by the section names in DIR's own config** — they were looked for under the names in the current directory's, and came out empty in `inventory.json`.
 - **`serve` works in a minimal install** — it wanted `niquests` or `requests` even without `--api-proxy`.
