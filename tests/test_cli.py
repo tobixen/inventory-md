@@ -82,6 +82,17 @@ class TestServeCommand:
         monkeypatch.setitem(sys.modules, "requests", None)
         assert cli.serve_command(servable, 0) == 0
 
+    def test_serve_command_restarts_on_the_same_port(self, servable) -> None:
+        """A connection the last server closed lingers on the port for a minute."""
+        import socket
+
+        with socket.create_server(("127.0.0.1", 0)) as last_server:
+            port = last_server.getsockname()[1]
+            with socket.create_connection(("127.0.0.1", port)) as browser:
+                last_server.accept()[0].close()
+                assert browser.recv(1) == b""
+        assert cli.serve_command(servable, port) == 0
+
 
 class TestCliArgumentParser:
     """Tests for CLI argument parsing."""

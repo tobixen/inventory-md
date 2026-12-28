@@ -332,6 +332,10 @@ def serve_command(directory: Path = None, port: int = 8000, host: str = "127.0.0
 
     os.chdir(directory)
 
+    class ReusableTCPServer(socketserver.TCPServer):
+        # Or a restart fails with "Address already in use" for a minute
+        allow_reuse_address = True
+
     class ProxyHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         """HTTP handler that can proxy API requests to a backend server."""
 
@@ -404,7 +408,7 @@ def serve_command(directory: Path = None, port: int = 8000, host: str = "127.0.0
 
     Handler = ProxyHTTPRequestHandler
     try:
-        with socketserver.TCPServer((host, port), Handler) as httpd:
+        with ReusableTCPServer((host, port), Handler) as httpd:
             try:
                 httpd.serve_forever()
             except KeyboardInterrupt:
