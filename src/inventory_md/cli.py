@@ -323,10 +323,12 @@ def serve_command(directory: Path = None, port: int = 8000, host: str = "127.0.0
     import os
     import socketserver
 
-    try:
-        import niquests as _requests
-    except ImportError:
-        import requests as _requests
+    if api_proxy:
+        # Only the proxy needs an HTTP client, and neither is a core dependency
+        try:
+            import niquests as _requests
+        except ImportError:
+            import requests as _requests
 
     os.chdir(directory)
 

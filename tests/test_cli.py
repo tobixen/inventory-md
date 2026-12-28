@@ -63,6 +63,25 @@ class TestServeCommand:
         result = cli.serve_command(tmp_path, 8000, None)
         assert result == 1
 
+    @pytest.fixture
+    def servable(self, tmp_path, monkeypatch):
+        """A directory to serve, with a server that stops as soon as it is up."""
+        import socketserver
+
+        def stop(self):
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(socketserver.BaseServer, "serve_forever", stop)
+        monkeypatch.chdir(tmp_path)  # serve_command changes directory; this restores it
+        (tmp_path / "search.html").touch()
+        return tmp_path
+
+    def test_serve_command_needs_no_http_client_without_a_proxy(self, servable, monkeypatch) -> None:
+        """Neither niquests nor requests is a core dependency."""
+        monkeypatch.setitem(sys.modules, "niquests", None)
+        monkeypatch.setitem(sys.modules, "requests", None)
+        assert cli.serve_command(servable, 0) == 0
+
 
 class TestCliArgumentParser:
     """Tests for CLI argument parsing."""
