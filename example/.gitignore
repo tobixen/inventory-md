@@ -1,2 +1,9 @@
+# Written by `inventory-md parse`
 resized/
 photo-listings/
+inventory.json
+photo-registry.json
+shopping-list.md
+vocabulary.json
+# Written by `inventory-md labels generate`
+labels/

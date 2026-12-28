@@ -1,190 +1,121 @@
 # Intro
 
-Demo Inventory
+Puffin Rock is a lighthouse that does not exist, and neither do the keepers or anything they own. It is here to show what an inventory can look like: food with best-before dates in the kitchen, tools in the workshop, and boxes in the attic.
 
-## Om inventarlisten
+The best-before dates are written for 2027-01-01.
 
-Dette er en demo inventarliste som viser funksjonene i Inventory System:
+Try searching for "voltmeter" or "hammer", or for the Norwegian "lommelykt". Click a tag or a category to filter on it, and the camera next to an item to see its photo.
 
-* Hierarkisk organisering med foreldre/barn-relasjoner
-* Tagging av items for enkel søking
-* Support for bilder (når du legger til egne bilder)
-* Multi-tag filtering
-* Alias search
+# Numbering scheme
 
-## Hvordan bruke
+Rooms and furniture have names. Boxes have a label with two letters and a digit: AA for the kitchen, AB for the workshop and AC for the attic.
 
-1. Søk etter innhold i søkefeltet
-2. Filtrer på boksserie (A, B, C, etc)
-3. Klikk på emneord for å filtrere på tags
-4. Klikk på boks-ID for å navigere til forelder/barn-containere
+# ID:Kitchen Kitchen
 
-# Nummereringsregime
+Ground floor. What is used every day stands on the counter.
 
-Denne demoen bruker følgende system:
+* category:kettle ID:kettle-copper tag:condition:used Copper kettle -- whistles in B flat
+* category:fire-extinguisher ID:extinguisher-kitchen bb:2027-02-28 mass:2kg Fire extinguisher, powder -- the date is the next inspection
+* category:first-aid-kit ID:first-aid-kitchen bb:2026-10-31 First aid kit -- the plasters have expired
 
-* **A-serien**: Verktøykasser (A1-A10)
-* **B-serien**: Elektronikk og dataområde (B1-B10)
-* **C-serien**: Sport og friluft (C1-C10)
-* **Locations**: Overordnede plasseringer (Garasje, Loft, Kjeller)
+## ID:Fridge Fridge
 
-# ID:Garasje Oversikt over garasjen
+Small, and mostly full of milk.
 
-Hovedområde for verktøy og utstyr.
+* category:milk ID:milk-2026-12-28 bb:2027-01-04 qty:2 volume:1l price:EUR:1.40/pcs Whole milk
+* category:yogurt ID:yogurt-2026-12-10 bb:2026-12-29 mass:500g Plain yogurt
+* category:brie ID:brie-2026-12-28 bb:2027-01-19 mass:200g price:EUR:3.20 Brie
+* category:carrots ID:carrots-2026-12-28 bb:2027-01-25:EST qty:6 mass:900g/6 Carrots
+* category:soup ID:soup-2026-12-31 bb:2027-01-03:EST volume:1.5l:EST Fish soup -- leftovers, in the blue tub
 
-# Oversikt
+## ID:Pantry Pantry
 
-## ID:Workbench parent:Garasje Arbeidsbenk i garasjen
+Cool and dry, behind the kitchen door. The boxes stand on the lower shelf.
 
-Permanent arbeidsplass med verktøy.
+* category:marmalade ID:marmalade-2026-09-14 bb:2027-09-14:EST tag:homemade qty:4 mass:350g Orange marmalade
+* category:potatoes ID:potatoes-2026-12-01 bb:2027-03:EST mass:5kg:EST Potatoes -- in the sack on the floor
 
-* tag:verktøy,manuell Hammere (3 stk)
-* tag:verktøy,manuell Skrutrekkere (forskjellige størrelser)
-* tag:verktøy,elektrisk ID:Drill1 Borhammer Bosch GBH 2-26
-* tag:verktøy,måling Vater 60cm
-* tag:verktøy,måling Tommestokk 2m
+### ID:AA0 Dry goods
 
-## ID:A1 parent:Workbench photos:A1 Verktøykasse - Skruer og biter
+Lid closed, because of the mice.
 
-Organisert kasse med forskjellige skruer og bits.
+* category:rice ID:rice-2026-11-02 bb:2028-03 mass:1kg Long-grain rice
+* category:pasta ID:spaghetti-2026-11-02 bb:2028-06 qty:2 mass:500g Spaghetti
+* category:oats ID:oats-2026-12-01 bb:2027-08 mass:1kg Rolled oats
+* category:flour ID:flour-2026-12-01 bb:2027-04 mass:2kg Wheat flour
+* category:tea ID:tea-2025-05-20 bb:2026-11 mass:125g Black tea -- still good
 
-* tag:skruer,metall Maskinskruer M3-M8
-* tag:skruer,tre Treskrewsvarierte lengder
-* tag:verktøy,bits Bitssett 32 deler
-* tag:verktøy,bits Hylsesett 1/4" og 1/2"
-* ID:BitBox1 Liten plastboks med spesialbiter
+### ID:AA1 Tins
 
-## ID:A2 parent:Workbench Verktøykasse - Elektrisk
+Rotated twice a year, oldest in front.
 
-Småelektronikk og kabler.
+* category:chickpeas ID:chickpeas-2026-06-05 bb:2029-02 qty:4 mass:240g Chickpeas
+* category:chopped-tomatoes ID:tomatoes-2026-06-05 bb:2028-09 qty:3 mass:400g Chopped tomatoes
+* category:sardines ID:sardines-2026-06-05 bb:2030-05 qty:5 mass:90g Sardines in oil
+* category:peaches ID:peaches-2023-08-11 bb:2026-08 mass:410g Peach halves in syrup
 
-* tag:elektronikk,kabel USB-kabler (5-10 stk)
-* tag:elektronikk,kabel HDMI-kabler
-* tag:elektronikk,kabel Ethernet-kabler
-* tag:elektronikk,verktøy Loddbolt 60W
-* tag:elektronikk,verktøy Multimeter Fluke
-* tag:elektronikk,komponenter Motstander og kondensatorer
-* tag:elektronikk,komponenter Arduino-brettkort (2 stk)
+# ID:Workshop Workshop
 
-## ID:A3 parent:Workbench photos:A3 Verktøykasse - Maling og lim
+The old oil store, across the yard.
 
-Diverse maling, lim og forseglingsmidler.
+* category:ladder ID:ladder-aluminium tag:shared Aluminium ladder, 3 m
+* category:rope ID:rope-spare tag:condition:new Hemp rope, 20 m
 
-* tag:maling,tre Trebeis hvit 0.5L
-* tag:maling,metall Rustbeskyttelse sort
-* tag:lim,kontakt Kontaktlim
-* tag:lim,epoxy Epoxy 2-komponent
-* tag:lim,silikon Silikon transparent og hvit
-* tag:maling,verktøy Pensel sett (5 deler)
-* tag:maling,verktøy Malerrulle med stang
+## ID:Workbench parent:Workshop Workbench
 
-## ID:Drill1 parent:Workbench Borhammer Bosch GBH 2-26
+Under the window. The drill hangs on the wall behind it.
 
-Elektrisk borhammer med tilbehør.
+* category:drill ID:drill-cordless tag:condition:used value:EUR:60 Cordless drill, 18 V
+  * category:drill-bit ID:drill-bits-wood tag:wood Wood drill bits, 3-10 mm
+  * category:drill-bit ID:drill-bits-masonry tag:masonry Masonry drill bits, 5-12 mm
+* category:wood-glue ID:wood-glue-white bb:2027-06 tag:wood volume:250ml White wood glue
 
-* Borkassett SDS-plus
-* Meiselsett for betong
-* Dybdeanlegg
-* Sidehåndtak
-* Oppbevaringskoffert
+## ID:AB0 parent:Workshop Hand tools
 
-## ID:BitBox1 parent:A1 Spesialbiter
+Red box with a handle.
 
-Samling av sjeldnere bits.
+* category:hammer ID:hammer-claw tag:condition:used Claw hammer, 450 g
+* category:screwdriver ID:screwdrivers-set tag:condition:new qty:6 Screwdriver set
+* category:saw ID:saw-hand tag:wood,condition:used Hand saw -- needs sharpening
+* category:tape-measure ID:tape-measure-5m Tape measure, 5 m
 
-* Torx bits T10-T40
-* Sekskantnøkler 1.5-10mm
-* Pozidriv bits PZ1-PZ3
+## ID:AB1 parent:Workshop Electrical
 
-# ID:Loft Oversikt over loftet
+Everything with a wire, except the lamp itself.
 
-Lagerområde for sesongbaserte ting og lagring.
+* category:multimeter ID:multimeter-digital Digital multimeter
+* category:soldering-iron ID:soldering-iron-60w Soldering iron, 60 W
+* category:extension-cord ID:extension-cord-10m tag:shared Extension cord, 10 m
+* category:battery ID:batteries-aa bb:2031-12 qty:12 AA batteries
 
-# Oversikt
+# ID:Attic Attic
 
-## ID:C1 parent:Loft photos:C1 Sport og friluft - Vinter
+Up the spiral stairs. What is only needed for part of the year.
 
-Utstyr for vintersport.
+* category:binoculars ID:binoculars-old tag:shared value:EUR:150 Binoculars 7x50
+* category:suitcase ID:suitcase-leather Leather suitcase -- empty
 
-* tag:sport,ski,barn Barneski 120cm
-* tag:sport,ski,barn Skistaver barn 100cm
-* tag:sport,ski,voksen Langrennsski 200cm
-* tag:sport,ski,voksen Skisko størrelse 42
-* tag:sport,ski,tilbehør Skivoks (rød og blå)
-* tag:sport,ski,tilbehør Smørejern
-* tag:klær,vinter,barn Vinterdress størrelse 110
-* tag:klær,vinter,barn Votter og lue
+## ID:AC0 parent:Attic Winter clothes
 
-## ID:C2 parent:Loft Sport og friluft - Sommer
+Comes down in October.
 
-Campingutstyr og sommersport.
+* category:sweater ID:sweater-grey tag:size:L,wool Grey fisherman's sweater
+* category:mittens ID:mittens-red tag:size:S,wool,children qty:2 Red mittens, pair
+* category:boots ID:boots-winter tag:size:42,condition:used Winter boots
 
-* tag:camping,sove Sovepose -5°C (2 stk)
-* tag:camping,sove Liggeunderlag selvoppblåsbart
-* tag:camping,koking Trangiakjøkken komplett
-* tag:camping,koking Gassbluss og patroner
-* tag:sport,sykkel Sykkelhjelm voksen
-* tag:sport,sykkel Sykkellås med nøkkel
-* tag:sport,sykkel Sykkellykt LED front og bak
+## ID:AC1 parent:Attic Camping
 
-## ID:C3 parent:Loft Leker og barneting
+For the summer trips to the mainland.
 
-Leketøy og barneutstyr i oppbevaring.
+* category:tent ID:tent-two tag:summer Two-person tent
+* category:sleeping-bag ID:sleeping-bags tag:summer qty:2 Sleeping bag, comfort 5 °C
+* category:headlamp ID:headlamp-1 Head torch
+* category:camping-stove ID:stove-gas tag:summer Gas stove, one burner
 
-* tag:leker,barn,bygg LEGO kasser (3 store)
-* tag:leker,barn,dukker Dukkehus med møbler
-* tag:leker,barn,biler Biler og tog
-* tag:bok,barn Bildebøker 20+ stk
-* tag:bok,barn Høytlesningsbøker
-* tag:klær,barn,vår Vårjakker str 80-110
-* tag:klær,barn,sommer Sommershorts og t-skjorter
+## ID:AC2 parent:Attic Books and games
 
-# ID:Kjeller Oversikt over kjelleren
+For the long evenings.
 
-Våtrom og generell oppbevaring.
-
-# Oversikt
-
-## ID:B1 parent:Kjeller photos:B1 Elektronikk - Datautstyr
-
-Gamle datamaskiner og tilbehør.
-
-* tag:elektronikk,pc,gammel Laptop HP 2015 (defekt)
-* tag:elektronikk,pc,gammel Desktop PC deler (hovedkort, RAM)
-* tag:elektronikk,skjerm LCD-skjerm 24" (fungerer)
-* tag:elektronikk,tilbehør Tastatur og mus (5 sett)
-* tag:elektronikk,kabel Strømkabler og adaptere
-* tag:elektronikk,lagring Eksterne harddisker 500GB-2TB
-
-## ID:B2 parent:Kjeller Elektronikk - Audio/Video
-
-Lydanlegg og videoutstyr.
-
-* tag:elektronikk,lyd Høyttalere stereo
-* tag:elektronikk,lyd Hodetelefoner (3 par)
-* tag:elektronikk,lyd Mikrofon med stativ
-* tag:elektronikk,video Webkamera HD
-* tag:elektronikk,kabel 3.5mm jack-kabler
-* tag:elektronikk,kabel RCA-kabler
-
-## ID:B3 parent:Kjeller Strøm og belysning
-
-Reserve pærer og lysutstyr.
-
-* tag:belysning,led LED-pærer E27 (10 stk)
-* tag:belysning,led LED-strips 5m med strømforsyning
-* tag:belysning,arbeid Arbeidslampe LED 20W
-* tag:elektronikk,strøm Skjøteledning 10m
-* tag:elektronikk,strøm Kabeltrommel 25m
-* tag:elektronikk,strøm Multistikkontakt (5 stk)
-
-# Ekstra Notater
-
-Dette er en demo-inventarliste. For å lage din egen:
-
-1. Kopier denne strukturen eller bruk `inventory-md init`
-2. Rediger markdown-filen med ditt eget innhold
-3. Kjør `inventory-md parse inventory.md`
-4. Åpne `search.html` i nettleseren
-
-Lykke til med din inventarliste!
+* category:book ID:book-knots Knots for Every Occasion
+* category:book ID:book-fairy-tales tag:children Fairy Tales from the Skerries
+* category:board-game ID:game-smugglers tag:children Smugglers' Bay -- one die is missing

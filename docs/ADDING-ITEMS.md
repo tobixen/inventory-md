@@ -348,6 +348,7 @@ inventory-md parse --auto
 inventory-md expiring             # items already expired
 inventory-md expiring --limit 10  # top 10 soonest to expire
 inventory-md expiring --before 2026-06
+inventory-md expiring --today 2026-06-20  # count from that day, not from today
 inventory-md expiring --food      # food only (uses vocabulary.json)
 inventory-md expiring --all       # everything with a best-before date
 inventory-md expiring --container food4 --before 2027-01  # in food4 and all below it

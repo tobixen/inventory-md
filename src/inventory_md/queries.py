@@ -143,6 +143,7 @@ def find_expiring_items(
     lang: str = "en",
     containers: Collection[str] = (),
     include_children: bool = True,
+    today: date | None = None,
 ) -> list[dict[str, Any]]:
     """Return items that have a best-before date, sorted oldest-first.
 
@@ -152,6 +153,7 @@ def find_expiring_items(
     category (and its descendants). Both use ``vocabulary.json`` when present.
     ``containers`` restricts to those container ids and, with ``include_children``,
     their sub-containers at any depth; empty means everywhere.
+    ``today`` is the day to count from, by default the current one.
     """
     with open(inventory_path, encoding="utf-8") as f:
         data = json.load(f)
@@ -159,7 +161,7 @@ def find_expiring_items(
     concepts = _load_food_vocabulary(inventory_path) if (food_only or category) else {}
     if containers:
         data = _restrict_to_containers(data, containers, include_children, recursive=True)
-    today = date.today()
+    today = today or date.today()
     items: list[dict[str, Any]] = []
 
     for item, container_id, parent_id, location in iter_items(data):
@@ -378,6 +380,7 @@ def expiring_command(
     lang: str = "en",
     containers: Collection[str] = (),
     include_children: bool = True,
+    today: date | None = None,
 ) -> int:
     """Implement ``inventory-md expiring``."""
     if not inventory_path.exists():
@@ -395,6 +398,7 @@ def expiring_command(
         lang=lang,
         containers=containers,
         include_children=include_children,
+        today=today,
     )
     items = filter_expiring(items, before=before, limit=limit, show_all=show_all)
 

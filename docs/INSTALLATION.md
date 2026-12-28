@@ -20,7 +20,8 @@ This will:
 3. Parse the example inventory
 4. Start a local web server
 
-Then open http://localhost:8000/search.html in your browser.
+Then open http://localhost:8000/search.html in your browser. [example/README.md](../example/README.md)
+says which feature to look for where.
 
 ## Quick Start (Step by Step)
 

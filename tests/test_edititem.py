@@ -161,8 +161,8 @@ def test_rewrite_does_not_touch_colon_tokens_in_the_name():
 @pytest.fixture
 def inventory_dir(tmp_path: Path) -> Path:
     (tmp_path / "inventory.md").write_text(_MD, encoding="utf-8")
-    example_vocab = Path(__file__).parent.parent / "example" / "vocabulary.json"
-    (tmp_path / "vocabulary.json").write_text(example_vocab.read_text(encoding="utf-8"), encoding="utf-8")
+    test_vocab = Path(__file__).parent / "data" / "vocabulary.json"
+    (tmp_path / "vocabulary.json").write_text(test_vocab.read_text(encoding="utf-8"), encoding="utf-8")
     return tmp_path
 
 

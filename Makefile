@@ -68,7 +68,7 @@ help:
 quickstart: dev
 	@echo ""
 	@echo "Parsing example inventory..."
-	@$(VENV)/bin/inventory-md parse example/inventory.md
+	@$(VENV)/bin/inventory-md parse -d example
 	@echo ""
 	@echo "Starting web server on http://localhost:$(EXAMPLE_PORT)/search.html"
 	@echo "Press Ctrl+C to stop"
@@ -99,10 +99,7 @@ dev-install: dev
 
 # Serve the example directory
 serve-demo: venv
-	@if [ ! -f "example/inventory.json" ]; then \
-		echo "Parsing example inventory first..."; \
-		$(VENV)/bin/inventory-md parse example/inventory.md; \
-	fi
+	@$(VENV)/bin/inventory-md parse -d example
 	@echo "Serving example on http://localhost:$(EXAMPLE_PORT)/search.html"
 	@echo "Press Ctrl+C to stop"
 	@$(VENV)/bin/inventory-md serve example --port $(EXAMPLE_PORT)
@@ -117,7 +114,8 @@ test: venv
 clean:
 	@echo "Cleaning up..."
 	@rm -rf $(VENV) build dist *.egg-info src/*.egg-info
-	@rm -f example/inventory.json example/shopping-list.md
+	@rm -f example/inventory.json example/photo-registry.json example/shopping-list.md example/vocabulary.json
+	@rm -rf example/resized example/photo-listings example/labels
 	@find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
 	@find . -type f -name "*.pyc" -delete 2>/dev/null || true
 	@echo "Done"

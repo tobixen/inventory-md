@@ -58,6 +58,10 @@ Classification of items is done by slapping a set of **hiearchical tags** to the
 
 
 
+## Demo
+
+There is a small, made-up inventory in `example/`, to be seen at <https://inventory.plann.no/search.html>. `make quickstart` in a checkout installs the package, parses the demo and serves it; [example/README.md](example/README.md) says which feature to look for where.
+
 ## Installation
 
 See the [installation guide](docs/INSTALLATION.md)

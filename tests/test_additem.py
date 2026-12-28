@@ -265,8 +265,8 @@ def test_insert_stops_at_an_id_less_grouping_heading():
 def inventory_dir(tmp_path: Path) -> Path:
     """A minimal inventory.md + vocabulary.json copied from the example."""
     (tmp_path / "inventory.md").write_text(_MD, encoding="utf-8")
-    example_vocab = Path(__file__).parent.parent / "example" / "vocabulary.json"
-    (tmp_path / "vocabulary.json").write_text(example_vocab.read_text(encoding="utf-8"), encoding="utf-8")
+    test_vocab = Path(__file__).parent / "data" / "vocabulary.json"
+    (tmp_path / "vocabulary.json").write_text(test_vocab.read_text(encoding="utf-8"), encoding="utf-8")
     return tmp_path
 
 
@@ -609,8 +609,8 @@ Demo
 @pytest.fixture
 def temp_inventory(tmp_path: Path) -> Path:
     (tmp_path / "inventory.md").write_text(_MD_TEMP, encoding="utf-8")
-    example_vocab = Path(__file__).parent.parent / "example" / "vocabulary.json"
-    (tmp_path / "vocabulary.json").write_text(example_vocab.read_text(encoding="utf-8"), encoding="utf-8")
+    test_vocab = Path(__file__).parent / "data" / "vocabulary.json"
+    (tmp_path / "vocabulary.json").write_text(test_vocab.read_text(encoding="utf-8"), encoding="utf-8")
     return tmp_path
 
 

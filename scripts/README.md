@@ -11,8 +11,8 @@ CLI. Two kinds live here, and the difference matters when something breaks:
   and `find_expiring_items.py`, `lookup_items.py` and
   `sync_eans_to_inventory.py` are thin wrappers that import that package.
 
-`release.sh` is a maintainer tool (tag, push, update the AUR package), not an
-inventory script. Anything that graduated into the package is documented under
+`release.sh` (tag, push, update the AUR package) and `draw_demo_photos.py` (draw
+the photos in `example/`) are maintainer tools, not inventory scripts. Anything that graduated into the package is documented under
 [Graduated to the CLI](#graduated-to-the-cli) rather than here.
 
 ## Scripts

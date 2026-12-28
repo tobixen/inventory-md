@@ -113,6 +113,22 @@ class TestExpiringAndLookupCommands:
         assert rc == 0
         assert "old-rice" in capsys.readouterr().out
 
+    def test_expiring_today_sets_the_day_to_count_from(self, tmp_path, capsys):
+        items = [{"id": "rice", "name": "Rice", "metadata": {"bb": "2020-03-10"}}]
+        (tmp_path / "inventory.json").write_text(json.dumps({"containers": [{"id": "A", "items": items}]}))
+        argv = ["expiring", "-d", str(tmp_path), "--today"]
+        assert cli.main([*argv, "2020-03-13"]) == 0
+        assert "[EXPIRED 3d ago]" in capsys.readouterr().out
+        assert cli.main([*argv, "2020-03-10"]) == 0
+        assert "No matching items" in capsys.readouterr().out
+        assert cli.main([*argv, "2020-03-01", "--all"]) == 0
+        assert "[9d left" in capsys.readouterr().out
+
+    def test_expiring_today_must_be_a_full_date(self, tmp_path, capsys):
+        with pytest.raises(SystemExit):
+            cli.main(["expiring", "-d", str(tmp_path), "--today", "2020-03"])
+        assert "YYYY-MM-DD" in capsys.readouterr().err
+
     def test_expiring_missing_file_returns_1(self, tmp_path):
         rc = cli.main(["expiring", str(tmp_path / "nope.json")])
         assert rc == 1
@@ -1119,8 +1135,8 @@ class TestEditCommand:
     def _inventory(self, tmp_path) -> Path:
         md = tmp_path / "inventory.md"
         md.write_text(self._MD, encoding="utf-8")
-        example_vocab = Path(__file__).parent.parent / "example" / "vocabulary.json"
-        (tmp_path / "vocabulary.json").write_text(example_vocab.read_text(encoding="utf-8"), encoding="utf-8")
+        test_vocab = Path(__file__).parent / "data" / "vocabulary.json"
+        (tmp_path / "vocabulary.json").write_text(test_vocab.read_text(encoding="utf-8"), encoding="utf-8")
         return md
 
     def test_edit_updates_field_and_reports_before_after(self, tmp_path, capsys) -> None:
@@ -1334,8 +1350,8 @@ class TestInventoryLocation:
         inv.mkdir()
         (inv / "inventory.json").write_text(json.dumps(self._JSON), encoding="utf-8")
         (inv / "inventory.md").write_text(self._MD, encoding="utf-8")
-        example_vocab = Path(__file__).parent.parent / "example" / "vocabulary.json"
-        (inv / "vocabulary.json").write_text(example_vocab.read_text(encoding="utf-8"), encoding="utf-8")
+        test_vocab = Path(__file__).parent / "data" / "vocabulary.json"
+        (inv / "vocabulary.json").write_text(test_vocab.read_text(encoding="utf-8"), encoding="utf-8")
         elsewhere = tmp_path / "elsewhere"
         elsewhere.mkdir()
         monkeypatch.chdir(elsewhere)

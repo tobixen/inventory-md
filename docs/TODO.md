@@ -386,12 +386,11 @@ how `qty:` then counts in the shopping list, where a plain number is packs.
 
 ## Web UI and deployment
 
-### A demo site that shows off the features
+### Update the hosted demo automatically
 
-The system runs two real inventories, "Solveig" (boat) and "Furuset" (home),
-neither of which should go public. `example/` exists as a third, demo instance but
-does not exercise much — it should be built out to demonstrate the features
-properly (categories, expiry, search, labels, photos).
+`example/` is served as static files at <https://inventory.plann.no/search.html>.
+It is copied there by hand, and only has to be when the demo or `search.html`
+changes; `example/README.md` lists the files.
 
 ---
 

@@ -10,6 +10,7 @@ import argparse
 import json
 import shutil
 import sys
+from datetime import date
 from pathlib import Path
 
 import argcomplete
@@ -648,6 +649,14 @@ _DIRECTORY_HELP = (
 )
 
 
+def _iso_date(value: str) -> date:
+    """An argparse type: a full date."""
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a date written as YYYY-MM-DD") from None
+
+
 def _add_directory_arg(parser: argparse.ArgumentParser, group: argparse._MutuallyExclusiveGroup | None = None) -> None:
     """Add ``-d/--directory DIR``, the inventory directory, to a command (into *group* if given)."""
     (group or parser).add_argument("--directory", "-d", type=Path, help=_DIRECTORY_HELP)
@@ -843,6 +852,7 @@ Examples:
   inventory-md expiring --limit 10         # top 10 items by expiry date
   inventory-md expiring --all              # all items with a best-before date
   inventory-md expiring --before 2026-06   # items expiring before June 2026
+  inventory-md expiring --today 2026-06-20   # expired by that day
   inventory-md expiring --category rice --all   # all rice packets, by expiry
   inventory-md expiring --container food4 --before 2027-01   # in food4 and all below it
   inventory-md expiring -C food4 -C fridge --limit 5         # first 5 to expire in either
@@ -882,6 +892,9 @@ drawer), whereas the 'container' command lists only the direct ones.
     )
     expiring_parser.add_argument(
         "--before", type=str, metavar="DATE", help="Show items expiring before DATE (YYYY-MM-DD or YYYY-MM)"
+    )
+    expiring_parser.add_argument(
+        "--today", type=_iso_date, metavar="DATE", help="Count from DATE (YYYY-MM-DD) instead of the current day"
     )
 
     # Lookup command
@@ -1390,6 +1403,7 @@ Examples:
             lang=config.lang or "en",
             containers=args.containers,
             include_children=not args.no_children,
+            today=args.today,
         )
     elif args.command == "lookup":
         return queries.lookup_command(_resolve_json_path(args, config), args.ids, args.matches)
