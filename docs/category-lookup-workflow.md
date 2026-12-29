@@ -21,7 +21,8 @@ inventory.md
 1. Parse items   ── extract category: labels, tag: labels, EAN: barcodes
     │
     ▼
-2. Load global vocabulary ── GET /api/vocabulary  (shared HTTP/2 session)
+2. Load global vocabulary ── POST /api/vocabulary/resolve  (shared HTTP/2 session)
+    │                         fallback: GET /api/vocabulary
     │
     ▼
 3. Load local-vocabulary.yaml (highest priority, overrides global)
@@ -59,11 +60,25 @@ The `category:` value may be:
 ## Stage 2 — Load global vocabulary
 
 ```python
+vocabulary.resolve_vocabulary_from_tingbok(labels, tingbok_url, lang)
+    → POST {tingbok_url}/api/vocabulary/resolve
+```
+
+Sends every category label the inventory and the wanted-items file use, and
+returns the matching concepts with all their ancestors.  A label tingbok does
+not know comes back as a stub with `source="inventory"`.  When the service
+cannot be reached, an installed `tingbok` package answers instead, from its
+own data only.
+
+Without any labels, or when neither can answer, the whole vocabulary is
+loaded:
+
+```python
 vocabulary.fetch_vocabulary_from_tingbok(tingbok_url)
     → GET {tingbok_url}/api/vocabulary
 ```
 
-Returns all concepts from `vocabulary.yaml` enriched with labels, synonyms, and
+This returns all concepts from `vocabulary.yaml` enriched with labels, synonyms, and
 descriptions fetched from AGROVOC / DBpedia / Wikidata / OFF in the background.
 These concepts form the "linking layer" — root nodes and structural categories
 that anchor the hierarchy.
